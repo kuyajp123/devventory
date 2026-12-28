@@ -1,0 +1,9 @@
+# Rust 1.100 changed how the standard library links WaitOnAddress on Windows. With
+# windows 0.36.1, which Stronghold still requires, it is imported from vertdll.dll
+# and the app crashes with STATUS_ACCESS_VIOLATION as soon as a thread waits.
+# See https://github.com/rust-lang/rust/issues/165915. Do not move to 1.100 or later
+# while `cargo tree -i windows_x86_64_msvc@0.36.1` still finds a match.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
