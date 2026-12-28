@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted by the user. The Worker, desktop, and phone parts passed a joint test in test mode on 2026-12-28. The first real shutdown is a separate checkpoint.
+Accepted by the user. The Worker, desktop, and phone parts passed a joint test in test mode on 2026-12-28. The first real shutdown worked on 2026-12-29. Locked, blocked, and forced shutdowns are still to be tested.
 
 ## Date
 

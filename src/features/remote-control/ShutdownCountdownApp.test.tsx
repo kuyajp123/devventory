@@ -106,13 +106,34 @@ describe('Shutdown countdown window', () => {
     expect(await screen.findByText(/Close this window/)).toHaveRole('alert');
   });
 
-  it.each([
-    ['shutting_down', 'Windows would shut down now. Nothing was shut down.'],
-    ['blocked', 'An app blocked the shutdown. This laptop stays on.'],
-  ] as const)('explains %s and can be closed', async (state, text) => {
+  it('never says that a real shutdown is a test', async () => {
+    gateway.countdown.mockResolvedValue({ ...counting, testMode: false });
     render(<ShutdownCountdownApp />);
     await screen.findByRole('timer');
-    await change({ ...counting, state });
+    expect(screen.queryByText(/test/i)).toBeNull();
+  });
+
+  it.each([
+    [
+      'shutting_down',
+      true,
+      'Windows would shut down now. Nothing was shut down.',
+    ],
+    ['shutting_down', false, 'Windows is closing your apps.'],
+    [
+      'blocked',
+      true,
+      'This computer is still on. An app may have unsaved work.',
+    ],
+    [
+      'blocked',
+      false,
+      'This computer is still on. An app may have unsaved work.',
+    ],
+  ] as const)('explains %s (test: %s)', async (state, testMode, text) => {
+    render(<ShutdownCountdownApp />);
+    await screen.findByRole('timer');
+    await change({ ...counting, state, testMode });
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Cancel shutdown' }),

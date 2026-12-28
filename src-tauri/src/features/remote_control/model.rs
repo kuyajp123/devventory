@@ -50,6 +50,7 @@ pub(crate) struct Activity {
 pub(crate) struct RemoteControlStatus {
     pub(crate) enabled: bool,
     pub(crate) test_mode: bool,
+    pub(crate) test_mode_available: bool,
     pub(crate) connection: Connection,
     pub(crate) phones: Vec<PhoneView>,
     pub(crate) pairing: Option<PairingView>,

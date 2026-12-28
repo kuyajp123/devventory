@@ -64,7 +64,7 @@ pub(crate) enum Reason {
 impl Reason {
     pub(crate) fn explanation(self) -> &'static str {
         match self {
-            Self::InvalidSignature => "the signature is not valid for this laptop",
+            Self::InvalidSignature => "the signature is not valid for this computer",
             Self::UnknownPhone => "the phone is not paired",
             Self::AlreadyUsed => "it was already used",
             Self::ClockSkew => "the phone's clock is wrong",

@@ -19,11 +19,11 @@ function describeEnd({ state, testMode }: ShutdownCountdown): {
   text: string;
 } {
   if (state === 'cancelled')
-    return { title: 'Shutdown cancelled', text: 'This laptop stays on.' };
+    return { title: 'Shutdown cancelled', text: 'This computer stays on.' };
   if (state === 'blocked')
     return {
       title: 'Shutdown blocked',
-      text: 'An app blocked the shutdown. This laptop stays on.',
+      text: 'This computer is still on. An app may have unsaved work.',
     };
   return testMode
     ? {
@@ -80,7 +80,7 @@ export function ShutdownCountdownPanel() {
         <>
           <div role="alert" className="space-y-1">
             <h1 className="text-base font-semibold">
-              Shutting down this laptop
+              Shutting down this computer
             </h1>
             <p className="line-clamp-2 break-words text-sm">
               Requested from {current.phoneName}

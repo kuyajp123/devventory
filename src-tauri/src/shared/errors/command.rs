@@ -214,7 +214,7 @@ impl CommandError {
     pub(crate) fn remote_control_setup_required() -> Self {
         Self {
             code: CommandErrorCode::RemoteControlSetupRequired,
-            message: "Connect this laptop to your account in Cloud Sync first.",
+            message: "Connect this computer to your account in Cloud Sync first.",
             recoverable: true,
         }
     }

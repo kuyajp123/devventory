@@ -36,6 +36,8 @@ export function useRemoteControl() {
       change.mutate(() => remoteControlGateway.answerPairing(accepted)),
     removePhone: (id: string) =>
       change.mutate(() => remoteControlGateway.removePhone(id)),
+    setTestMode: (enabled: boolean) =>
+      change.mutate(() => remoteControlGateway.setTestMode(enabled)),
     setTestBlock: (blocked: boolean) =>
       change.mutate(() => remoteControlGateway.setTestBlock(blocked)),
   };

@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const remoteControlStatusSchema = z.strictObject({
   enabled: z.boolean(),
   testMode: z.boolean(),
+  testModeAvailable: z.boolean(),
   connection: z.enum([
     'off',
     'setupRequired',
@@ -54,7 +55,7 @@ export const connectionLabels: Record<
   string
 > = {
   off: 'Remote shutdown is off',
-  setupRequired: 'Connect this laptop to your account in Cloud Sync first',
+  setupRequired: 'Connect this computer to your account in Cloud Sync first',
   signInRequired: 'Sign in again in Cloud Sync to use remote shutdown',
   noPhones: 'Pair a phone to start',
   connecting: 'Connecting…',

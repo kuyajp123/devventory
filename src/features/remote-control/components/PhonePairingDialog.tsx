@@ -18,7 +18,7 @@ interface PhonePairingDialogProps {
 const endedMessages = {
   expired: 'This code expired before a phone used it.',
   failed:
-    'A phone tried to pair without scanning this code, so it was refused. Your laptop is safe.',
+    'A phone tried to pair without scanning this code, so it was refused. Your computer is safe.',
 };
 
 export function PhonePairingDialog({
@@ -62,7 +62,7 @@ export function PhonePairingDialog({
           {pairing?.state === 'confirm' ? (
             <p>
               <strong className="break-words">{pairing.phoneName}</strong> will
-              be able to shut down this laptop. Allow it only if you just
+              be able to shut down this computer. Allow it only if you just
               scanned the code with this phone.
             </p>
           ) : null}

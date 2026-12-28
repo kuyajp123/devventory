@@ -32,6 +32,24 @@ test('turns on remote shutdown, pairs a phone and removes it', async ({
   await expect(page.getByText('No phones are paired.')).toBeVisible();
 });
 
+test('turns on real shutdown only after a confirmation', async ({ page }) => {
+  await page.goto('/settings/remote-shutdown');
+  const real = page.getByRole('switch', { name: 'Real shutdown' });
+  await expect(real).not.toBeChecked();
+  await real.focus();
+  await page.keyboard.press('Space');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('really shut down this computer');
+  await expect(real).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('Real shutdown is on')).toBeVisible();
+  await expect(page.getByText('Test mode', { exact: true })).toHaveCount(0);
+
+  await real.focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByText('Test mode', { exact: true })).toBeVisible();
+});
+
 test('the countdown window fits its size and can be cancelled offline', async ({
   context,
   page,

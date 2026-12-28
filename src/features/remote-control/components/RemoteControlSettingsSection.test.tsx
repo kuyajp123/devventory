@@ -23,6 +23,7 @@ vi.mock('@/features/remote-control/services/remote-control.gateway', () => ({
     startPairing: vi.fn(),
     answerPairing: vi.fn(),
     removePhone: vi.fn(),
+    setTestMode: vi.fn(),
     setTestBlock: vi.fn(),
   },
 }));
@@ -35,6 +36,7 @@ const phone = {
 const ready: RemoteControlStatus = {
   enabled: true,
   testMode: true,
+  testModeAvailable: true,
   connection: 'connected',
   phones: [phone],
   pairing: null,
@@ -59,12 +61,65 @@ function show(status: RemoteControlStatus) {
 describe('Remote shutdown settings', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('says that test mode cannot shut down the laptop', async () => {
+  it('says that nothing is shut down in test mode', async () => {
     show(ready);
     expect(await screen.findByText('Test mode')).toBeInTheDocument();
     expect(
-      screen.getByText(/cannot shut down this laptop/i),
+      screen.getByText(/nothing is shut down in test mode/i),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', { name: 'Real shutdown' }),
+    ).not.toBeChecked();
+  });
+
+  it('turns on real shutdown only after a confirmation', async () => {
+    gateway.setTestMode.mockResolvedValue({ ...ready, testMode: false });
+    show(ready);
+    const real = await screen.findByRole('switch', { name: 'Real shutdown' });
+    await userEvent.click(real);
+    let dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Turn on real shutdown?');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(gateway.setTestMode).not.toHaveBeenCalled();
+    expect(screen.getByText('Test mode')).toBeInTheDocument();
+
+    await userEvent.click(real);
+    dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' }),
+    );
+    expect(gateway.setTestMode).toHaveBeenCalledExactlyOnceWith(false);
+    expect(await screen.findByText('Real shutdown is on')).toBeInTheDocument();
+    expect(screen.queryByText('Test mode')).toBeNull();
+  });
+
+  it('returns to test mode at once and hides what only works there', async () => {
+    gateway.setTestMode.mockResolvedValue(ready);
+    show({
+      ...ready,
+      testMode: false,
+      activity: [
+        { id: 1, at: 1_798_000_000, message: 'Shutdown cancelled: test' },
+      ],
+    });
+    expect(await screen.findByText('Real shutdown is on')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Activity log' })).getByText(
+        'Shutdown cancelled: test',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('switch', {
+        name: 'Pretend an app blocks the shutdown',
+      }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Real shutdown' }),
+    );
+    expect(gateway.setTestMode).toHaveBeenCalledExactlyOnceWith(true);
+    expect(await screen.findByText('Test mode')).toBeInTheDocument();
   });
 
   it('is off until the user turns it on', async () => {
@@ -82,6 +137,49 @@ describe('Remote shutdown settings', () => {
     expect(
       await screen.findByRole('button', { name: 'Pair a phone' }),
     ).toBeInTheDocument();
+  });
+
+  it('has no test options in the installed app', async () => {
+    show({ ...ready, testMode: false, testModeAvailable: false });
+    expect(
+      await screen.findByRole('switch', { name: 'Allow remote shutdown' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
+    expect(screen.queryByText(/test|real/i)).toBeNull();
+    expect(screen.getByText('Activity log')).toBeInTheDocument();
+  });
+
+  it('confirms before a phone can really shut down the laptop', async () => {
+    const off = {
+      ...ready,
+      enabled: false,
+      testMode: false,
+      testModeAvailable: false,
+      connection: 'off',
+      phones: [],
+    } as const satisfies RemoteControlStatus;
+    gateway.setEnabled.mockResolvedValue({
+      ...off,
+      enabled: true,
+      connection: 'noPhones',
+    });
+    show(off);
+    const allow = await screen.findByRole('switch', {
+      name: 'Allow remote shutdown',
+    });
+    await userEvent.click(allow);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Allow remote shutdown?');
+    expect(gateway.setEnabled).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' }),
+    );
+    expect(gateway.setEnabled).toHaveBeenCalledExactlyOnceWith(true);
+
+    gateway.setEnabled.mockResolvedValue(off);
+    await screen.findByRole('button', { name: 'Pair a phone' });
+    await userEvent.click(allow);
+    expect(gateway.setEnabled).toHaveBeenLastCalledWith(false);
   });
 
   it.each(['setupRequired', 'signInRequired'] as const)(

@@ -1,6 +1,6 @@
 # Remote shutdown design
 
-**Status:** Accepted. The Worker, desktop, and phone parts are built. The Worker is deployed, and a real phone and laptop passed the joint test in test mode on 2026-12-28. The code that really shuts Windows down does not exist yet.
+**Status:** Accepted. The Worker, desktop, and phone parts are built. The Worker is deployed, and a real phone and laptop passed the joint test in test mode on 2026-12-28. The first real shutdown, a normal request, worked on 2026-12-29. The questions under "The final test must answer" are still open.
 
 **Date:** 2026-12-28
 
@@ -30,7 +30,7 @@ The laptop must be awake, online, signed in to Windows, and running Devventory (
 5. The laptop records the request as used **before** starting the countdown, so a restart cannot replay it.
 6. When the countdown ends, the laptop asks Windows to shut down.
 
-The phone shows each state: `waiting`, `countdown`, `cancelled`, `shutting_down`, `blocked`, `expired`, or `rejected`. `shutting_down` means Windows accepted the request. The laptop cannot confirm it is off, so the phone says "Your laptop has disconnected" once the connection closes.
+The phone shows each state: `waiting`, `countdown`, `cancelled`, `shutting_down`, `blocked`, `expired`, or `rejected`. `shutting_down` means the laptop asked Windows. The laptop cannot confirm it is off, so the phone says "Your computer has disconnected" once the connection closes.
 
 ## Unsaved work
 
@@ -44,7 +44,9 @@ Devventory does not look inside other apps and cannot tell what is unsaved. **Wi
 
 Windows does not cancel the shutdown when an app objects. It [stays in progress until someone at the laptop responds](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownexa), and some apps may already have closed. [Console apps and apps without a visible window cannot object](https://learn.microsoft.com/en-us/windows/win32/shutdown/shutdown-changes-for-windows-vista).
 
-If Devventory is still running 30 seconds after asking Windows to shut down, it reports `blocked`. The phone then says "Your laptop is still on. An app may have unsaved work" and offers **Force shut down**. Devventory must close last to report this, which the final test must prove.
+If Devventory is still running 30 seconds after asking Windows to shut down, it reports `blocked`. The phone then says "Your computer is still on. An app may have unsaved work" and offers **Force shut down**. Devventory asks Windows to close it after other apps so it can report this, which the final test must prove.
+
+Windows can also refuse, for example a normal request while another Windows user is signed in. The laptop then reports `shutting_down` and `blocked` at once, and its log says why.
 
 ## Pairing
 
@@ -117,7 +119,7 @@ The messages, states, and errors are in `cloud/contracts/README.md`.
 - Show the countdown in a small always-on-top window that does not take the keyboard away from other apps. Closing it cancels the shutdown, and a countdown that cannot be shown never runs. Commands are limited to the windows that need them.
 - Cancel the countdown if the laptop sleeps, the account signs out, the phone is removed, or the feature is turned off.
 - Ask Windows directly instead of running `shutdown.exe`, whose countdown option also forces apps to close.
-- Use test mode, described below, for everything before the final test.
+- The installed app has no test mode. Turning on remote shutdown there asks for confirmation, because requests are real from then on.
 
 ### Phone app (`devventory_app`)
 
@@ -166,17 +168,20 @@ Cloud Sync shares the Worker limit. Its D1 writes are a separate and more urgent
 
 ## Test mode
 
-Until the final test, **the code that shuts down Windows is not written**. Everything else is real: pairing, signatures, the WebSocket, the countdown, and Cancel. Only the last step is replaced with a log line:
+**Only development builds have test mode. It is their default, and nothing is shut down in it.** Everything else is real: pairing, signatures, the WebSocket, the countdown, and Cancel. Only the last step is replaced with a log line:
 
 ```text
 [TEST MODE] Request accepted from 'Pixel 8' (normal)
 [TEST MODE] Countdown finished. Windows would shut down now. Nothing was shut down.
 ```
 
-- The countdown window and the phone both show **Test mode**, so a simulated shutdown is never mistaken for a real one.
+- The owner leaves test mode by turning on **Settings → Remote Shutdown → Real shutdown** and confirming. The choice is remembered after a restart. If it cannot be read, the laptop stays in test mode.
+- Changing the mode cancels a running countdown, so a countdown always does what its window says.
+- The settings page, the countdown window, and the phone all show **Test mode**, so a simulated shutdown is never mistaken for a real one.
 - **Settings → Remote Shutdown** shows these lines in a test log. They are cleared when Devventory restarts.
 - Test mode can also pretend that an app blocked the shutdown, to test the `blocked` message and **Force shut down**.
-- Development builds and automated tests always use test mode, even after the real shutdown is added.
+- Automated tests use a pretend Windows. The one call that shuts down the laptop, in `power.rs`, is left out of test builds.
+- The final test runs in a development build, so the feature is proven before any installed app can use it.
 
 Test mode cannot show how Windows itself behaves, so the questions under "The final test must answer" stay open until then.
 
@@ -186,8 +191,8 @@ Test mode cannot show how Windows itself behaves, so the questions under "The fi
 2. **Desktop**, in test mode.
 3. **Phone app.**
 4. **Joint test in test mode** on the real laptop and phone. This needs the Worker deployed, with the owner's approval.
-5. **Final test.** Add the real shutdown in one small, separate change. The owner runs it with all work saved.
-6. **Release**, with the owner's approval.
+5. **Final test.** The real shutdown is a small, separate change. Only the owner turns it on and runs it, with all work saved.
+6. **Release**, with the owner's approval. The phone app also has to show remote shutdown outside its development version, and drop its text about testing.
 
 The feature is not released before the final test passes.
 
@@ -196,14 +201,16 @@ The feature is not released before the final test passes.
 - Does shutdown work, normally and forced, while the laptop is locked?
 - What do an unsaved Notepad, Word, VS Code, and browser form each do?
 - Can Devventory stay open last and report `blocked`?
-- Can Devventory cancel a blocked shutdown, or does Windows keep waiting?
+- How long does Windows wait for a blocked app before giving up?
+- Does Devventory's own window still work after a blocked shutdown?
 - Does a forced request work while a normal one is waiting?
 
 If Devventory cannot report `blocked`, the phone will instead say that the laptop did not confirm it shut down.
 
 ### Tests that must pass
 
-- Nothing in test mode, development builds, or automated tests can shut down Windows.
+- Nothing in test mode or automated tests can shut down Windows.
+- A cancelled countdown, or one whose mode changed, never reaches Windows.
 - Changed, expired, repeated, wrong-laptop, unknown-phone, and removed-phone requests are all rejected.
 - A swapped public key or wrong pairing proof is rejected.
 - Restarting during a countdown never causes a second shutdown.

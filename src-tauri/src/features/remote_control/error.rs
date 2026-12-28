@@ -5,7 +5,7 @@ use crate::shared::errors::command::CommandError;
 pub(crate) enum RemoteControlError {
     #[error("Remote control is turned off")]
     Disabled,
-    #[error("This laptop is not connected to an account")]
+    #[error("This computer is not connected to an account")]
     SetupRequired,
     #[error("Sign in again to use remote control")]
     SignInRequired,
@@ -17,6 +17,8 @@ pub(crate) enum RemoteControlError {
     PairingEnded,
     #[error("Too many phones are paired")]
     PhoneLimit,
+    #[error("Test mode is only available in development")]
+    TestModeUnavailable,
     #[error("Local remote control data is unavailable")]
     Storage,
 }
@@ -44,6 +46,9 @@ impl From<RemoteControlError> for CommandError {
             RemoteControlError::Offline => Self::remote_control_offline(),
             RemoteControlError::PairingEnded => Self::remote_control_pairing_ended(),
             RemoteControlError::PhoneLimit => Self::remote_control_phone_limit(),
+            RemoteControlError::TestModeUnavailable => {
+                Self::operation_unavailable("Test mode is only in the development version.")
+            }
         }
     }
 }

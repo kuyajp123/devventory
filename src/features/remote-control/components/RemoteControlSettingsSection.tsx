@@ -54,7 +54,9 @@ function SettingSwitch({
 export function RemoteControlSettingsSection() {
   const remote = useRemoteControl();
   const [removing, setRemoving] = useState<Phone | null>(null);
+  const [confirming, setConfirming] = useState<'allow' | 'real' | null>(null);
   const status = remote.status.data;
+  const logTitle = status?.testMode ? 'Test log' : 'Activity log';
   const error = remote.error
     ? remote.error instanceof TauriCommandError
       ? remote.error.message
@@ -69,19 +71,22 @@ export function RemoteControlSettingsSection() {
             <IconPower size={18} aria-hidden="true" />
             Remote Shutdown
           </h2>
-          {status?.testMode ? (
-            <SemanticStatusChip label="Test mode" tone="warning" />
+          {status?.testModeAvailable ? (
+            <SemanticStatusChip
+              label={status.testMode ? 'Test mode' : 'Real shutdown is on'}
+              tone={status.testMode ? 'warning' : 'danger'}
+            />
           ) : null}
         </div>
         <p className="text-xs text-muted">
-          Shut down this laptop from your paired phone. A 60-second countdown
+          Shut down this computer from your paired phone. A 60-second countdown
           always lets you cancel here first.
         </p>
       </header>
       {status?.testMode ? (
         <p className="rounded-md border border-warning/30 bg-warning/15 p-3 text-xs">
-          This version cannot shut down this laptop. Every request only shows
-          the countdown and writes to the test log below.
+          Nothing is shut down in test mode. Every request only shows the
+          countdown and writes to the test log below.
         </p>
       ) : null}
       {remote.status.isLoading ? (
@@ -114,8 +119,23 @@ export function RemoteControlSettingsSection() {
               isDisabled={remote.busy}
               isSelected={status.enabled}
               label="Allow remote shutdown"
-              onChange={remote.setEnabled}
+              onChange={(selected) => {
+                if (selected && !status.testMode) setConfirming('allow');
+                else remote.setEnabled(selected);
+              }}
             />
+            {status.testModeAvailable ? (
+              <SettingSwitch
+                description="While this is off, requests only show the countdown and nothing is shut down."
+                isDisabled={remote.busy}
+                isSelected={!status.testMode}
+                label="Real shutdown"
+                onChange={(selected) => {
+                  if (selected) setConfirming('real');
+                  else remote.setTestMode(true);
+                }}
+              />
+            ) : null}
             <div className="flex flex-wrap items-center gap-3 border-t border-divider pt-4">
               <p role="status" className="text-sm font-medium">
                 {connectionLabels[status.connection]}
@@ -184,10 +204,7 @@ export function RemoteControlSettingsSection() {
             )}
           </section>
           {status.testMode ? (
-            <section
-              aria-label="Testing"
-              className="space-y-4 rounded-md border border-divider bg-surface p-4"
-            >
+            <div className="rounded-md border border-divider bg-surface p-4">
               <SettingSwitch
                 description="Tests what your phone shows when an app with unsaved work stops the shutdown."
                 isDisabled={remote.busy}
@@ -195,36 +212,37 @@ export function RemoteControlSettingsSection() {
                 label="Pretend an app blocks the shutdown"
                 onChange={remote.setTestBlock}
               />
-              <div className="space-y-2 border-t border-divider pt-4">
-                <h3 className="text-sm font-medium">Test log</h3>
-                {status.activity.length === 0 ? (
-                  <p className="text-xs text-muted">
-                    Nothing yet. Requests from your phone appear here until
-                    Devventory restarts.
-                  </p>
-                ) : (
-                  <ul
-                    aria-label="Test log"
-                    className="max-h-64 space-y-1 overflow-y-auto font-mono text-xs"
-                  >
-                    {status.activity.map((entry) => (
-                      <li className="flex gap-3" key={entry.id}>
-                        <time
-                          className="shrink-0 text-muted tabular-nums"
-                          dateTime={new Date(entry.at * 1000).toISOString()}
-                        >
-                          {new Date(entry.at * 1000).toLocaleTimeString()}
-                        </time>
-                        <span className="min-w-0 break-words">
-                          {entry.message}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
+            </div>
           ) : null}
+          <section
+            aria-label={logTitle}
+            className="space-y-2 rounded-md border border-divider bg-surface p-4"
+          >
+            <h3 className="text-sm font-medium">{logTitle}</h3>
+            {status.activity.length === 0 ? (
+              <p className="text-xs text-muted">
+                Nothing yet. Requests from your phone appear here until
+                Devventory restarts.
+              </p>
+            ) : (
+              <ul
+                aria-label={logTitle}
+                className="max-h-64 space-y-1 overflow-y-auto font-mono text-xs"
+              >
+                {status.activity.map((entry) => (
+                  <li className="flex gap-3" key={entry.id}>
+                    <time
+                      className="shrink-0 text-muted tabular-nums"
+                      dateTime={new Date(entry.at * 1000).toISOString()}
+                    >
+                      {new Date(entry.at * 1000).toLocaleTimeString()}
+                    </time>
+                    <span className="min-w-0 break-words">{entry.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           <PhonePairingDialog
             busy={remote.busy}
             error={error}
@@ -235,7 +253,25 @@ export function RemoteControlSettingsSection() {
         </>
       ) : null}
       <ConfirmDialog
-        body={`${removing?.name} will no longer be able to shut down this laptop. You can pair it again later.`}
+        body="Requests from your phone will really shut down this computer after the 60-second countdown, until you turn this off. You can still cancel during the countdown."
+        isOpen={confirming === 'real'}
+        onConfirm={() => remote.setTestMode(false)}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title="Turn on real shutdown?"
+      />
+      <ConfirmDialog
+        body="Your paired phone will be able to shut down this computer after a 60-second countdown. You can cancel here during the countdown."
+        isOpen={confirming === 'allow'}
+        onConfirm={() => remote.setEnabled(true)}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title="Allow remote shutdown?"
+      />
+      <ConfirmDialog
+        body={`${removing?.name} will no longer be able to shut down this computer. You can pair it again later.`}
         isOpen={removing !== null}
         onConfirm={() => {
           if (removing) remote.removePhone(removing.id);

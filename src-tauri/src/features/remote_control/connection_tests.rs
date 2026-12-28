@@ -1,11 +1,13 @@
 //! The desktop service against the real Worker code in Cloudflare's local runtime.
 use super::error::RemoteControlError;
-use super::protocol::{Reason, ReportState, ShutdownRequest};
+use super::power::{Power, Refused};
+use super::protocol::{Mode, Reason, ReportState, ShutdownRequest};
 use super::screen::Screen;
 use super::service::{pause, RemoteControlService, Timings};
 use crate::features::authentication::{tests::signed_in, AuthService};
 use crate::features::cloud_sync::{tests::MemoryCredentials, CloudSyncService};
 use crate::shared::database::{initialize_database, DatabasePaths};
+use crate::shared::runtime_profile::RuntimeProfile;
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine,
@@ -20,7 +22,7 @@ use sqlx::SqlitePool;
 use std::io::BufRead;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -133,12 +135,33 @@ impl Screen for TestScreen {
         self.0.load(Ordering::SeqCst)
     }
 }
+/// Stands in for Windows, and never turns off.
+#[derive(Default)]
+struct PretendWindows {
+    asked: Mutex<Vec<Mode>>,
+    refuses: AtomicBool,
+}
+impl PretendWindows {
+    fn asked(&self) -> Vec<Mode> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+impl Power for PretendWindows {
+    fn shut_down(&self, mode: Mode) -> Result<(), Refused> {
+        self.asked.lock().unwrap().push(mode);
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(Refused(1191));
+        }
+        Ok(())
+    }
+}
 struct Laptop {
     service: RemoteControlService,
     cloud: CloudSyncService,
     authentication: AuthService,
     pool: SqlitePool,
     screen: Arc<TestScreen>,
+    windows: Arc<PretendWindows>,
     uid: String,
     _directory: TempDir,
 }
@@ -153,6 +176,16 @@ impl Laptop {
         Self::on(&server().url, uid, timings, false).await
     }
     async fn on(worker_url: &str, uid: String, timings: Timings, replacing: bool) -> Self {
+        let profile = RuntimeProfile::Development;
+        Self::running_as(profile, worker_url, uid, timings, replacing).await
+    }
+    async fn running_as(
+        profile: RuntimeProfile,
+        worker_url: &str,
+        uid: String,
+        timings: Timings,
+        replacing: bool,
+    ) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let init = initialize_database(&DatabasePaths::new(directory.path()))
             .await
@@ -172,10 +205,13 @@ impl Laptop {
             pool.clone(),
             cloud.clone(),
             authentication.clone(),
+            profile,
             timings,
         );
+        assert!(!service.status().await.unwrap().enabled, "off by default");
         let screen = Arc::new(TestScreen(AtomicBool::new(true)));
-        service.start(screen.clone());
+        let windows = Arc::new(PretendWindows::default());
+        service.start(screen.clone(), windows.clone());
         service.set_enabled(true).await.unwrap();
         Self {
             service,
@@ -183,6 +219,7 @@ impl Laptop {
             authentication,
             pool,
             screen,
+            windows,
             uid,
             _directory: directory,
         }
@@ -241,7 +278,7 @@ struct Phone {
     key: EcdsaKeyPair,
     workspace_id: String,
     device_id: String,
-    pairing_id: std::sync::Mutex<String>,
+    pairing_id: Mutex<String>,
     token: String,
 }
 impl Phone {
@@ -330,6 +367,7 @@ async fn pairs_a_phone_and_simulates_its_shutdown_without_shutting_down() {
     assert_eq!(answered["state"], "accepted");
     let status = laptop.status().await;
     assert_eq!(status["testMode"], true);
+    assert_eq!(status["testModeAvailable"], true);
     assert_eq!(status["pairing"], Value::Null);
     assert_eq!(status["phones"][0]["name"], "Test phone");
     assert!(!status.to_string().contains("publicKey"));
@@ -347,6 +385,118 @@ async fn pairs_a_phone_and_simulates_its_shutdown_without_shutting_down() {
         log.contains("Windows would shut down now. Nothing was shut down."),
         "{log}"
     );
+    assert_eq!(laptop.windows.asked(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asks_windows_to_shut_down_once_test_mode_is_off() {
+    let laptop = Laptop::new("real", QUICK).await;
+    let phone = laptop.paired().await;
+    laptop.service.set_test_mode(false).await.unwrap();
+    assert_eq!(laptop.status().await["testMode"], false);
+    // It must not affect a real shutdown.
+    laptop.service.set_test_block(true);
+
+    let id = phone.send("normal").await;
+    assert_eq!(phone.sees(&id, "countdown").await["testMode"], false);
+    let view = serde_json::to_value(laptop.service.countdown()).unwrap();
+    assert_eq!(view["testMode"], false);
+    // Still running after a while means that something blocked it.
+    assert_eq!(phone.sees(&id, "blocked").await["testMode"], false);
+    assert_eq!(laptop.windows.asked(), [Mode::Normal]);
+
+    let forced = phone.send("force").await;
+    phone.sees(&forced, "blocked").await;
+    assert_eq!(laptop.windows.asked(), [Mode::Normal, Mode::Force]);
+    let log = laptop.log().await;
+    assert!(
+        log.contains("\"Request accepted from 'Test phone' (force)\""),
+        "{log}"
+    );
+    assert!(!log.contains("Nothing was shut down"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_installed_app_has_no_test_mode() {
+    let uid = format!("installed-{}", Uuid::new_v4().simple());
+    let profile = RuntimeProfile::Installed;
+    let laptop = Laptop::running_as(profile, &server().url, uid, QUICK, false).await;
+    let error = laptop.service.set_test_mode(true).await.unwrap_err();
+    assert_eq!(error, RemoteControlError::TestModeUnavailable);
+    let phone = laptop.paired().await;
+    let status = laptop.status().await;
+    assert_eq!(status["testModeAvailable"], false);
+    assert_eq!(status["testMode"], false);
+
+    let id = phone.send("normal").await;
+    assert_eq!(phone.sees(&id, "countdown").await["testMode"], false);
+    phone.sees(&id, "blocked").await;
+    assert_eq!(laptop.windows.asked(), [Mode::Normal]);
+    assert!(!laptop.log().await.contains("TEST MODE"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_shutdown_that_was_stopped_never_reaches_windows() {
+    let countdown = Duration::from_secs(3);
+    let laptop = Laptop::new("stopped", Timings { countdown, ..QUICK }).await;
+    let phone = laptop.paired().await;
+    laptop.service.set_test_mode(false).await.unwrap();
+    let id = phone.send("normal").await;
+    phone.sees(&id, "countdown").await;
+    laptop.service.cancel_countdown();
+    phone.sees(&id, "cancelled").await;
+
+    // The countdown window says which mode it is, so changing it must cancel.
+    for test_mode in [true, false] {
+        let id = phone.send("force").await;
+        phone.sees(&id, "countdown").await;
+        laptop.service.set_test_mode(test_mode).await.unwrap();
+        assert_eq!(phone.sees(&id, "cancelled").await["testMode"], !test_mode);
+    }
+    tokio::time::sleep(countdown + Duration::from_millis(500)).await;
+    assert_eq!(laptop.windows.asked(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn says_at_once_when_windows_refuses_to_shut_down() {
+    let blocked_after = Duration::from_secs(60);
+    let laptop = Laptop::new(
+        "refused",
+        Timings {
+            blocked_after,
+            ..QUICK
+        },
+    )
+    .await;
+    let phone = laptop.paired().await;
+    laptop.service.set_test_mode(false).await.unwrap();
+    laptop.windows.refuses.store(true, Ordering::SeqCst);
+    let id = phone.send("normal").await;
+    phone.sees(&id, "blocked").await;
+    let log = laptop.log().await;
+    assert!(log.contains("another user is signed in"), "{log}");
+    assert!(!log.contains("unsaved work"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remembers_after_a_restart_that_test_mode_is_off() {
+    let laptop = Laptop::new("remember", QUICK).await;
+    laptop.service.set_test_mode(false).await.unwrap();
+    laptop.service.stop();
+    let restarted = RemoteControlService::with_timings(
+        laptop.pool.clone(),
+        laptop.cloud.clone(),
+        laptop.authentication.clone(),
+        RuntimeProfile::Development,
+        QUICK,
+    );
+    assert!(restarted.status().await.unwrap().test_mode);
+    restarted.start(laptop.screen.clone(), laptop.windows.clone());
+    until("the saved choice", || async {
+        !restarted.status().await.unwrap().test_mode
+    })
+    .await;
+    restarted.stop();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -454,10 +604,12 @@ async fn signing_out_stops_the_countdown_and_the_connection() {
 async fn a_countdown_that_cannot_be_shown_never_runs() {
     let laptop = Laptop::new("hidden", QUICK).await;
     let phone = laptop.paired().await;
+    laptop.service.set_test_mode(false).await.unwrap();
     laptop.screen.0.store(false, Ordering::SeqCst);
     let id = phone.send("normal").await;
     phone.sees(&id, "cancelled").await;
-    assert!(!laptop.log().await.contains("would shut down now"));
+    tokio::time::sleep(QUICK.countdown * 2).await;
+    assert_eq!(laptop.windows.asked(), []);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -572,6 +724,7 @@ async fn refuses_untrusted_requests_even_if_the_worker_delivers_them() {
             laptop.pool.clone(),
             laptop.cloud.clone(),
             laptop.authentication.clone(),
+            RuntimeProfile::Development,
             SLOW,
         );
         service.show_on(laptop.screen.clone());

@@ -3,6 +3,7 @@ use super::error::RemoteControlError;
 use super::model::{
     Activity, Connection, CountdownView, PairingState, PairingView, PhoneView, RemoteControlStatus,
 };
+use super::power::Power;
 use super::protocol::{
     Mode, PairingCode, PhoneKey, Reason, Report, ReportState, ServerMessage, ShutdownRequest,
     Timing, PAIRING_LIFETIME_SECONDS,
@@ -12,6 +13,7 @@ use super::screen::Screen;
 use crate::features::authentication::AuthService;
 use crate::features::cloud_sync::{CloudSyncService, DeviceSession, RegisteredDevice};
 use crate::features::settings::repository::{SettingsRepository, SqliteSettingsRepository};
+use crate::shared::runtime_profile::RuntimeProfile;
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Method;
@@ -26,10 +28,10 @@ use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-/// The code that shuts down Windows does not exist yet. It is added only for the
-/// final test described in docs/remote-shutdown-design.md.
-const TEST_MODE: bool = true;
 const ENABLED_KEY: &str = "settings.remote_control.enabled";
+/// Only "false" turns test mode off, which lets requests really shut down Windows.
+/// The installed app has no test mode and ignores this.
+const TEST_MODE_KEY: &str = "settings.remote_control.test_mode";
 const MAX_ACTIVITY: usize = 30;
 /// A longer gap between ticks means the laptop slept.
 const SLEEP_GAP_SECONDS: i64 = 10;
@@ -85,6 +87,8 @@ struct Countdown {
     phone_id: Uuid,
     phone_name: String,
     mode: Mode,
+    /// Fixed when it starts, because its window tells the user.
+    test_mode: bool,
     state: ReportState,
     ends_at: i64,
     /// Whether it still keeps other requests out.
@@ -98,6 +102,7 @@ struct State {
     reports: VecDeque<Report>,
     activity: VecDeque<Activity>,
     next_activity: u64,
+    test_mode: bool,
     test_block: bool,
 }
 struct Inner {
@@ -105,9 +110,11 @@ struct Inner {
     settings: SqliteSettingsRepository,
     cloud: CloudSyncService,
     authentication: AuthService,
+    profile: RuntimeProfile,
     timings: Timings,
     state: Mutex<State>,
     screen: OnceLock<Arc<dyn Screen>>,
+    power: OnceLock<Arc<dyn Power>>,
     wake: Notify,
     stopped: AtomicBool,
 }
@@ -155,12 +162,19 @@ impl RemoteControlService {
         cloud: CloudSyncService,
         authentication: AuthService,
     ) -> Self {
-        Self::with_timings(pool, cloud, authentication, Timings::default())
+        Self::with_timings(
+            pool,
+            cloud,
+            authentication,
+            RuntimeProfile::current(),
+            Timings::default(),
+        )
     }
     pub(crate) fn with_timings(
         pool: SqlitePool,
         cloud: CloudSyncService,
         authentication: AuthService,
+        profile: RuntimeProfile,
         timings: Timings,
     ) -> Self {
         Self {
@@ -169,6 +183,7 @@ impl RemoteControlService {
                 settings: SqliteSettingsRepository::new(pool),
                 cloud,
                 authentication,
+                profile,
                 timings,
                 state: Mutex::new(State {
                     connection: Connection::Off,
@@ -177,15 +192,18 @@ impl RemoteControlService {
                     reports: VecDeque::new(),
                     activity: VecDeque::new(),
                     next_activity: 0,
+                    test_mode: profile == RuntimeProfile::Development,
                     test_block: false,
                 }),
                 screen: OnceLock::new(),
+                power: OnceLock::new(),
                 wake: Notify::new(),
                 stopped: AtomicBool::new(false),
             }),
         }
     }
-    pub(crate) fn start(&self, screen: Arc<dyn Screen>) {
+    pub(crate) fn start(&self, screen: Arc<dyn Screen>, power: Arc<dyn Power>) {
+        let _ = self.inner.power.set(power);
         if self.inner.screen.set(screen).is_ok() {
             tauri::async_runtime::spawn(self.clone().run());
         }
@@ -214,7 +232,8 @@ impl RemoteControlService {
         let state = self.state();
         Ok(RemoteControlStatus {
             enabled,
-            test_mode: TEST_MODE,
+            test_mode: state.test_mode,
+            test_mode_available: self.has_test_mode(),
             connection: if enabled {
                 state.connection
             } else {
@@ -255,6 +274,25 @@ impl RemoteControlService {
         }
         self.changed();
         self.inner.wake.notify_one();
+        Ok(())
+    }
+    fn has_test_mode(&self) -> bool {
+        self.inner.profile == RuntimeProfile::Development
+    }
+    pub(crate) async fn set_test_mode(&self, enabled: bool) -> Result<(), RemoteControlError> {
+        if !self.has_test_mode() {
+            return Err(RemoteControlError::TestModeUnavailable);
+        }
+        self.inner
+            .settings
+            .upsert(TEST_MODE_KEY, if enabled { "true" } else { "false" })
+            .await
+            .map_err(|_| RemoteControlError::Storage)?;
+        self.state().test_mode = enabled;
+        self.cancel_if("test mode was turned on or off", |countdown| {
+            countdown.test_mode != enabled
+        });
+        self.changed();
         Ok(())
     }
     pub(crate) fn set_test_block(&self, blocked: bool) {
@@ -371,11 +409,11 @@ impl RemoteControlService {
                 mode: countdown.mode,
                 state: countdown.state,
                 ends_at: countdown.ends_at,
-                test_mode: TEST_MODE,
+                test_mode: countdown.test_mode,
             })
     }
     pub(crate) fn cancel_countdown(&self) {
-        self.cancel_if("cancelled on this laptop", |_| true);
+        self.cancel_if("cancelled on this computer", |_| true);
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -407,8 +445,26 @@ impl RemoteControlService {
             self.changed();
         }
     }
+    /// Stays in test mode unless the user's choice can be read.
+    async fn load_test_mode(&self) {
+        match self.inner.settings.find_by_key(TEST_MODE_KEY).await {
+            Ok(setting) => {
+                self.state().test_mode = setting.is_none_or(|setting| setting.value != "false");
+                self.changed();
+            }
+            Err(error) => tracing::warn!(%error, "Remote shutdown stays in test mode"),
+        }
+    }
     fn log(&self, message: String) {
-        let message = format!("[TEST MODE] {message}");
+        let test_mode = self.state().test_mode;
+        self.log_as(test_mode, message);
+    }
+    fn log_as(&self, test_mode: bool, message: String) {
+        let message = if test_mode {
+            format!("[TEST MODE] {message}")
+        } else {
+            message
+        };
         tracing::info!("{message}");
         let mut state = self.state();
         let id = state.next_activity;
@@ -423,12 +479,20 @@ impl RemoteControlService {
         }
     }
     fn report(&self, request_id: Uuid, state: ReportState, reason: Option<Reason>) {
-        self.state().reports.push_back(Report {
-            request_id,
-            state,
-            test_mode: TEST_MODE,
-            reason,
-        });
+        {
+            let mut current = self.state();
+            let test_mode = current
+                .countdown
+                .as_ref()
+                .filter(|countdown| countdown.request_id == request_id)
+                .map_or(current.test_mode, |countdown| countdown.test_mode);
+            current.reports.push_back(Report {
+                request_id,
+                state,
+                test_mode,
+                reason,
+            });
+        }
         self.inner.wake.notify_one();
         self.changed();
     }
@@ -506,7 +570,7 @@ impl RemoteControlService {
             Ok(Err((state, reason))) => {
                 self.log(match reason {
                     Some(reason) => format!("Request rejected: {}", reason.explanation()),
-                    None => "Request expired before it reached this laptop".into(),
+                    None => "Request expired before it reached this computer".into(),
                 });
                 self.report(id, state, reason);
             }
@@ -554,6 +618,7 @@ impl RemoteControlService {
         let id = request.request_id;
         let started = {
             let mut state = self.state();
+            let test_mode = state.test_mode;
             let busy = state
                 .countdown
                 .as_ref()
@@ -565,21 +630,25 @@ impl RemoteControlService {
                     phone_id: request.phone_id,
                     phone_name: phone_name.clone(),
                     mode: request.mode,
+                    test_mode,
                     state: ReportState::Countdown,
                     ends_at: Utc::now().timestamp_millis() + length,
                     active: true,
                 });
             }
-            !busy
+            (!busy).then_some(test_mode)
         };
-        if !started {
+        let Some(test_mode) = started else {
             self.log(format!("Request rejected: {}", Reason::Busy.explanation()));
             return self.report(id, ReportState::Rejected, Some(Reason::Busy));
-        }
-        self.log(format!(
-            "Request accepted from '{phone_name}' ({})",
-            request.mode.as_str()
-        ));
+        };
+        self.log_as(
+            test_mode,
+            format!(
+                "Request accepted from '{phone_name}' ({})",
+                request.mode.as_str()
+            ),
+        );
         self.report(id, ReportState::Countdown, None);
         let shown = self
             .inner
@@ -603,7 +672,7 @@ impl RemoteControlService {
             }
             let current = now();
             if current - previous > SLEEP_GAP_SECONDS {
-                return self.cancel_if("the laptop slept", |_| true);
+                return self.cancel_if("the computer slept", |_| true);
             }
             previous = current;
             if self.inner.authentication.generation() != generation {
@@ -617,7 +686,8 @@ impl RemoteControlService {
         if !self.is_still_allowed().await {
             return self.cancel_if("it is no longer allowed", |_| true);
         }
-        let blocked = {
+        // From here on, cancelling no longer works.
+        let (mode, test_mode, test_block) = {
             let mut state = self.state();
             let test_block = state.test_block;
             let Some(countdown) = state.countdown.as_mut().filter(|countdown| {
@@ -626,23 +696,52 @@ impl RemoteControlService {
                 return;
             };
             countdown.state = ReportState::ShuttingDown;
-            countdown.active = test_block;
-            test_block
+            countdown.active = !countdown.test_mode || test_block;
+            (countdown.mode, countdown.test_mode, test_block)
         };
-        self.log(
-            "Countdown finished. Windows would shut down now. Nothing was shut down.".to_string(),
-        );
+        let accepted = if test_mode {
+            self.log_as(
+                true,
+                "Countdown finished. Windows would shut down now. Nothing was shut down.".into(),
+            );
+            true
+        } else {
+            self.shut_down(mode).await
+        };
         self.report(id, ReportState::ShuttingDown, None);
-        if !blocked {
+        if test_mode && !test_block {
             return;
         }
-        tokio::time::sleep(timings.blocked_after).await;
+        if accepted {
+            tokio::time::sleep(timings.blocked_after).await;
+            self.log_as(
+                test_mode,
+                if test_mode {
+                    "Pretending that an app with unsaved work blocked the shutdown".into()
+                } else {
+                    "This computer is still on. An app may have unsaved work".into()
+                },
+            );
+        }
         if let Some(countdown) = self.state().countdown.as_mut() {
             countdown.state = ReportState::Blocked;
             countdown.active = false;
         }
-        self.log("Pretending that an app with unsaved work blocked the shutdown".into());
         self.report(id, ReportState::Blocked, None);
+    }
+    /// Returns whether Windows accepted. It closes apps after answering.
+    async fn shut_down(&self, mode: Mode) -> bool {
+        let Some(power) = self.inner.power.get().cloned() else {
+            return false;
+        };
+        let answer = tauri::async_runtime::spawn_blocking(move || power.shut_down(mode)).await;
+        let (accepted, message) = match answer {
+            Ok(Ok(())) => (true, "Countdown finished. Windows is shutting down".into()),
+            Ok(Err(refused)) => (false, format!("Windows did not shut down: {refused}")),
+            Err(_) => (false, "Windows could not be asked to shut down".into()),
+        };
+        self.log_as(false, message);
+        accepted
     }
     fn is_counting(&self, id: Uuid) -> bool {
         self.state().countdown.as_ref().is_some_and(|countdown| {
@@ -669,7 +768,7 @@ impl RemoteControlService {
         matches!(phone, Ok(Some(_))) && self.is_enabled().await.unwrap_or(false)
     }
     fn cancel_if(&self, why: &str, applies: impl Fn(&Countdown) -> bool) {
-        let id = {
+        let (id, test_mode) = {
             let mut state = self.state();
             let Some(countdown) = state.countdown.as_mut().filter(|countdown| {
                 countdown.state == ReportState::Countdown && applies(countdown)
@@ -678,13 +777,16 @@ impl RemoteControlService {
             };
             countdown.state = ReportState::Cancelled;
             countdown.active = false;
-            countdown.request_id
+            (countdown.request_id, countdown.test_mode)
         };
-        self.log(format!("Shutdown cancelled: {why}"));
+        self.log_as(test_mode, format!("Shutdown cancelled: {why}"));
         self.report(id, ReportState::Cancelled, None);
     }
 
     async fn run(self) {
+        if self.has_test_mode() {
+            self.load_test_mode().await;
+        }
         let mut failures = 0;
         while !self.is_stopped() {
             let started = Instant::now();

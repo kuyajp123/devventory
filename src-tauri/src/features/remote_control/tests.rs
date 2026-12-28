@@ -1,5 +1,7 @@
+use super::power::{flags, prepare, Refused};
 use super::protocol::{
-    PairingCode, PhoneKey, Reason, Report, ReportState, ServerMessage, ShutdownRequest, Timing,
+    Mode, PairingCode, PhoneKey, Reason, Report, ReportState, ServerMessage, ShutdownRequest,
+    Timing,
 };
 use super::repository::RemoteControlRepository;
 use crate::shared::database::{initialize_database, DatabasePaths};
@@ -276,6 +278,42 @@ async fn a_request_can_be_used_once_even_after_a_restart() {
 }
 
 #[test]
+fn only_a_forced_shutdown_closes_apps_that_object() {
+    use windows_sys::Win32::System::Shutdown::{
+        SHUTDOWN_FORCE_OTHERS, SHUTDOWN_FORCE_SELF, SHUTDOWN_POWEROFF,
+    };
+    assert_eq!(flags(Mode::Normal), SHUTDOWN_POWEROFF);
+    assert_eq!(
+        flags(Mode::Force),
+        SHUTDOWN_POWEROFF | SHUTDOWN_FORCE_SELF | SHUTDOWN_FORCE_OTHERS
+    );
+}
+
+/// Everything except the shutdown itself, which test builds do not contain.
+#[test]
+fn may_shut_down_windows_and_closes_after_other_apps() {
+    use windows_sys::Win32::System::Threading::GetProcessShutdownParameters;
+    prepare().unwrap();
+    let (mut order, mut options) = (0, 0);
+    // SAFETY: both pointers are to live local values.
+    assert_ne!(
+        unsafe { GetProcessShutdownParameters(&mut order, &mut options) },
+        0
+    );
+    assert_eq!(order, 0x100, "the last position an app can have");
+}
+
+#[test]
+fn explains_why_windows_refused() {
+    assert_eq!(Refused(1191).to_string(), "another user is signed in");
+    assert_eq!(
+        Refused(1115).to_string(),
+        "an earlier shutdown is still waiting"
+    );
+    assert_eq!(Refused(5).to_string(), "Windows error 5");
+}
+
+#[test]
 fn every_failure_has_its_own_code_for_the_page() {
     use super::error::RemoteControlError::*;
     let codes = [
@@ -286,6 +324,7 @@ fn every_failure_has_its_own_code_for_the_page() {
         (Offline, "REMOTE_CONTROL_OFFLINE"),
         (PairingEnded, "REMOTE_CONTROL_PAIRING_ENDED"),
         (PhoneLimit, "REMOTE_CONTROL_PHONE_LIMIT"),
+        (TestModeUnavailable, "OPERATION_UNAVAILABLE"),
         (Storage, "STORAGE_UNAVAILABLE"),
     ];
     for (error, code) in codes {

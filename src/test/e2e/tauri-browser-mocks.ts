@@ -1621,6 +1621,7 @@ function createRemoteControlMock() {
     phones: [] as Array<{ id: string; name: string; pairedAt: number }>,
     testBlock: false,
     testMode: true,
+    testModeAvailable: true,
   };
   const countdown = {
     endsAt: Date.now() + 60_000,
@@ -1661,6 +1662,10 @@ function createRemoteControlMock() {
     set_remote_control_enabled: ({ enabled }: Record<string, unknown>) => {
       status.enabled = Boolean(enabled);
       status.connection = enabled ? 'noPhones' : 'off';
+      return status;
+    },
+    set_remote_control_test_mode: ({ enabled }: Record<string, unknown>) => {
+      status.testMode = Boolean(enabled);
       return status;
     },
     set_remote_control_test_block: ({ blocked }: Record<string, unknown>) => {

@@ -69,7 +69,7 @@ const safeMessages: Record<string, string> = {
     'That QR code is no longer valid. Show a new code.',
   REMOTE_CONTROL_PHONE_LIMIT: 'Too many phones are paired. Remove one first.',
   REMOTE_CONTROL_SETUP_REQUIRED:
-    'Connect this laptop to your account in Cloud Sync first.',
+    'Connect this computer to your account in Cloud Sync first.',
   ROOT_NOT_DIRECTORY: 'The selected project root is not a folder.',
   ROOT_NOT_FOUND: 'The selected project folder does not exist.',
   STORAGE_UNAVAILABLE: 'Local application data is unavailable.',

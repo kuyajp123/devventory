@@ -17,6 +17,8 @@ export const remoteControlGateway = {
   answerPairing: (accepted: boolean) =>
     command('answer_phone_pairing', { accepted }),
   removePhone: (id: string) => command('remove_paired_phone', { id }),
+  setTestMode: (enabled: boolean) =>
+    command('set_remote_control_test_mode', { enabled }),
   setTestBlock: (blocked: boolean) =>
     command('set_remote_control_test_block', { blocked }),
   countdown: async () =>

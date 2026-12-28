@@ -44,7 +44,7 @@ use features::projects::commands::{
     validate_project_root, validate_project_subdirectory,
 };
 use features::remote_control::{
-    handle_countdown_window_event, DesktopScreen, COUNTDOWN_WINDOW_LABEL,
+    handle_countdown_window_event, DesktopScreen, WindowsPower, COUNTDOWN_WINDOW_LABEL,
 };
 use features::search::commands::{
     clear_search_history, delete_search_history, list_search_history, record_search_history,
@@ -276,9 +276,10 @@ pub fn run() {
             )?;
             app_state.start_agent_reminder_runtime(app_handle.clone());
             app_state.cloud_sync_service().start();
-            app_state
-                .remote_control_service()
-                .start(std::sync::Arc::new(DesktopScreen(app_handle.clone())));
+            app_state.remote_control_service().start(
+                std::sync::Arc::new(DesktopScreen(app_handle.clone())),
+                std::sync::Arc::new(WindowsPower),
+            );
 
             let current_dir = std::env::current_dir().unwrap_or_default();
             let markdown_launch_path = markdown_path_from_args(std::env::args(), &current_dir);
@@ -315,6 +316,7 @@ pub fn run() {
             features::remote_control::commands::start_phone_pairing,
             features::remote_control::commands::answer_phone_pairing,
             features::remote_control::commands::remove_paired_phone,
+            features::remote_control::commands::set_remote_control_test_mode,
             features::remote_control::commands::set_remote_control_test_block,
             features::remote_control::commands::get_shutdown_countdown,
             features::remote_control::commands::cancel_shutdown_countdown,

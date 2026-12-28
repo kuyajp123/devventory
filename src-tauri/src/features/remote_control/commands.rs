@@ -71,6 +71,17 @@ pub(crate) async fn remove_paired_phone(
     let result = state.remote_control_service().remove_phone(id).await;
     answer(&state, result).await
 }
+/// Turning test mode off lets a paired phone really shut down this laptop.
+#[tauri::command]
+pub(crate) async fn set_remote_control_test_mode(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<RemoteControlStatus, CommandError> {
+    only(&window, "main")?;
+    let result = state.remote_control_service().set_test_mode(enabled).await;
+    answer(&state, result).await
+}
 #[tauri::command]
 pub(crate) async fn set_remote_control_test_block(
     window: WebviewWindow,
