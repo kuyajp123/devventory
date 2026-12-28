@@ -1,0 +1,34 @@
+# Advisories with no usable fix, reviewed 2026-12-28. Each entry says why it does
+# not affect the Windows app and when to remove it. Do not add an entry only to
+# make a release pass. An ID applies to every version of its crate, so recheck
+# `cargo tree -i <crate>` when these dependencies change.
+[advisories]
+ignore = [
+  # zip 8.6.0: build-time only. libsodium-sys-stable 1.24.0 uses it to unpack its
+  # own bundled, signature-verified libsodium archive. The copy in the app (from
+  # tauri-plugin-updater) is a fixed version. Newer libsodium-sys-stable releases
+  # download 45 MB per clean build instead, which times out.
+  # Remove when a release with zip >= 9.0.5 builds reliably.
+  "RUSTSEC-2026-0367",
+  "RUSTSEC-2026-0368",
+  "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0546",
+  "RUSTSEC-2026-0547",
+  "RUSTSEC-2026-0548",
+
+  # crypto-bigint 0.5.5 (Stronghold > iota-crypto > k256): timing leaks in
+  # secp256k1 arithmetic. The vault only uses Stronghold's encrypted store.
+  # Remove when iota-crypto moves to crypto-bigint >= 0.7.6.
+  "RUSTSEC-2026-0387",
+
+  # curve25519-dalek 4.1.4 (Stronghold > iota-crypto): only the AVX-512 backend is
+  # affected, and 4.x compiles it only on nightly Rust. Builds use stable.
+  # Remove when iota-crypto moves to curve25519-dalek >= 5.1.0.
+  "RUSTSEC-2026-0620",
+
+  # zbus 5.18.0: Linux D-Bus only; it is not compiled into Windows builds.
+  # Remove when the Tauri plugins move to zbus >= 6.9.0.
+  "RUSTSEC-2026-0724",
+]
