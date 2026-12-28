@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { applyReleaseVersion, runProcess } from './workspace.mjs';
+import {
+  applyReleaseVersion,
+  createReleaseWorktree,
+  getGitValue,
+  removeReleaseWorktree,
+  runProcess,
+} from './workspace.mjs';
 
 test(
   'runs Windows command scripts used by the local release quality gate',
@@ -80,4 +93,53 @@ test('rejects a non-SemVer release version before writing files', async () => {
     applyReleaseVersion('C:\\not-used', 'v0.2'),
     /Release version must be a stable SemVer value/,
   );
+});
+
+test('removes a release worktree whose build output exceeds the Windows path limit', async () => {
+  const repository = await mkdtemp(join(tmpdir(), 'devventory-cleanup-test-'));
+  let workspace;
+  try {
+    await runProcess('git', ['init', '--quiet'], { cwd: repository });
+    await runProcess(
+      'git',
+      [
+        '-c',
+        'user.name=Devventory Test',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '--message',
+        'initial',
+      ],
+      { cwd: repository },
+    );
+    const candidateSha = await getGitValue(repository, ['rev-parse', 'HEAD']);
+    workspace = await createReleaseWorktree(repository, candidateSha);
+    const buildOutput = join(
+      workspace.worktree,
+      'src-tauri',
+      'target',
+      'a'.repeat(100),
+      'b'.repeat(100),
+    );
+    await mkdir(buildOutput, { recursive: true });
+    await writeFile(join(buildOutput, 'output.c'), '');
+
+    await removeReleaseWorktree(repository, workspace);
+
+    await assert.rejects(access(workspace.root), { code: 'ENOENT' });
+    const worktrees = await getGitValue(repository, [
+      'worktree',
+      'list',
+      '--porcelain',
+    ]);
+    assert.equal(worktrees.match(/^worktree /gm).length, 1);
+  } finally {
+    if (workspace) await rm(workspace.root, { recursive: true, force: true });
+    await rm(repository, { recursive: true, force: true });
+  }
 });
