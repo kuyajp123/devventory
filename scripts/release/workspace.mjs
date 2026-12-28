@@ -231,7 +231,11 @@ export async function removeReleaseWorktree(repositoryRoot, releaseWorkspace) {
     );
   }
   try {
+    // Build output can exceed the 260-character Windows path limit, which Git
+    // enforces unless long paths are enabled.
     await git(repositoryRoot, [
+      '-c',
+      'core.longpaths=true',
       'worktree',
       'remove',
       '--force',
