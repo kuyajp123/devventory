@@ -1,60 +1,21 @@
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runProcess } from '../release/workspace.mjs';
-
-const repositoryRoot = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  '..',
-);
-
-function isNullObjectId(value) {
-  return /^0+$/.test(value);
+function deletesRemoteMain(input) {
+  return input.split(/\r?\n/).some((line) => {
+    const [, localObjectId, remoteRef] = line.trim().split(/\s+/);
+    return remoteRef === 'refs/heads/main' && /^0+$/.test(localObjectId);
+  });
 }
 
-function classifyUpdates(input) {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  if (lines.length === 0) return 'run-ci';
-
-  let onlyBranchDeletions = true;
-  for (const line of lines) {
-    const fields = line.split(/\s+/);
-    if (fields.length !== 4) return 'run-ci';
-
-    const [, localObjectId, remoteRef] = fields;
-    const isDeletion = isNullObjectId(localObjectId);
-    if (isDeletion && remoteRef === 'refs/heads/main') return 'block-main';
-    if (!isDeletion || !remoteRef.startsWith('refs/heads/')) {
-      onlyBranchDeletions = false;
-    }
-  }
-
-  return onlyBranchDeletions ? 'skip-ci' : 'run-ci';
-}
-
-export async function handlePrePush(
-  input,
-  { runCi, log = console.log, reportError = console.error },
-) {
-  const decision = classifyUpdates(input);
-  if (decision === 'block-main') {
+// Pushes run no quality checks. The release runs the complete local CI suite.
+export function handlePrePush(input, { reportError = console.error } = {}) {
+  if (deletesRemoteMain(input)) {
     reportError(
       'Push blocked: deleting the protected remote main branch is not allowed.',
     );
     return 1;
   }
-  if (decision === 'skip-ci') {
-    log('Skipping Devventory local CI: remote branch deletion only.');
-    return 0;
-  }
-
-  log('Running Devventory local CI before push...');
-  await runCi();
   return 0;
 }
 
@@ -66,15 +27,7 @@ async function readStandardInput() {
 }
 
 async function main() {
-  const input = await readStandardInput();
-  process.exitCode = await handlePrePush(input, {
-    runCi: () =>
-      runProcess(
-        process.platform === 'win32' ? 'npm.cmd' : 'npm',
-        ['run', 'ci:local'],
-        { cwd: repositoryRoot },
-      ),
-  });
+  process.exitCode = handlePrePush(await readStandardInput());
 }
 
 const isEntrypoint =

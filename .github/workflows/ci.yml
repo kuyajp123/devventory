@@ -1,7 +1,7 @@
 name: Manual CI fallback
 
-# Normal quality checks run locally through scripts/local-ci.ps1 and the
-# repository pre-push hook. This workflow consumes GitHub-hosted runner minutes
+# Normal quality checks run through scripts/local-ci.ps1, started manually or
+# by a release. This workflow consumes GitHub-hosted runner minutes
 # only when a maintainer explicitly starts it from the Actions page.
 on:
   workflow_dispatch:

@@ -26,7 +26,7 @@ cd C:\Users\Paul\Projects\devventory
 | `npm run release:hosted`     | Non-interactive GitHub Actions entry point; guarded to `main`.          |
 | `npm run test:release-tools` | Fast release-state, SemVer, metadata, GitHub-client, and version tests. |
 
-`release:local` prompts securely for the updater signing-key password. It then shows the source SHA, version, public installer URL, and each artifact's exact size and SHA-256 digest before accepting the phrase `publish v<version>`. To bypass local quality gate tests and build immediately, pass `-- --skip-ci` (or `powershell.exe -File scripts/release-local.ps1 -SkipCi`).
+`release:local` prompts securely for the updater signing-key password. It then shows the source SHA, version, public installer URL, and each artifact's exact size and SHA-256 digest before accepting the phrase `publish v<version>`. To bypass local quality gate tests and build immediately, pass `-- --skip-ci` (or `powershell.exe -File scripts/release-local.ps1 -SkipCi`). Pushes run no checks, so use this only when `npm run ci:local` has just passed on the same commit.
 
 If recovery is required, the local command separately requires `recover v<version>` before changing remote state.
 
@@ -187,7 +187,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/release-local.ps
 - Do not replace a mismatched draft or stable asset automatically.
 - Do not modify `v0.1.1` or `v0.1.2`.
 - Do not rotate the updater signing key as ordinary release troubleshooting.
-- Do not use `--no-verify` as evidence that a release candidate passed local CI.
+- Do not treat a successful push as evidence that a release candidate passed local CI.
 
 ## Official references
 
