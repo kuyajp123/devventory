@@ -44,6 +44,13 @@ The workflow's repository-scoped `GITHUB_TOKEN` creates the private source tag a
 
 Never print, commit, paste into documentation, or upload the private key, password, or tokens as release assets.
 
+The hosted workflow signs a temporary file with the key and password right after installing packages, on every `main` change. If the "Verify updater signing credentials" step fails, replace both secrets. This copies the key file without displaying it, and the second command prompts for the password:
+
+```powershell
+cmd /c "gh secret set TAURI_SIGNING_PRIVATE_KEY --repo kuyajp123/devventory < %USERPROFILE%\.tauri\devventory-updater.key"
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo kuyajp123/devventory
+```
+
 ## Version behavior
 
 The planner uses Conventional Commits:
