@@ -38,6 +38,13 @@ jobs:
       - name: Install frontend and release dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      # Fails within minutes instead of after the full checks and build.
+      - name: Verify updater signing credentials
+        run: node scripts/release/signing-preflight.mjs
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
       - name: Install Playwright Chromium headless shell
         run: npm exec playwright install chromium --only-shell
 

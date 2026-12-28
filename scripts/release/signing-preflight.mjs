@@ -13,8 +13,10 @@ const repositoryRoot = resolve(
 );
 
 const PREFLIGHT_FAILURE_MESSAGE =
-  'Updater signing credentials could not be verified. Check the private key password and try again.';
+  'Updater signing credentials could not be verified. Check the private key and its password, then try again.';
 
+// Without a key path, the signer reads the key text from
+// TAURI_SIGNING_PRIVATE_KEY, as hosted releases supply it.
 export async function verifyUpdaterSigningCredentials({
   repositoryRoot: workingDirectory,
   signingKeyPath,
@@ -25,10 +27,14 @@ export async function verifyUpdaterSigningCredentials({
     throw new Error(PREFLIGHT_FAILURE_MESSAGE);
   }
 
-  const resolvedKeyPath = resolve(signingKeyPath ?? '');
-  const keyMetadata = await stat(resolvedKeyPath).catch(() => null);
-  if (!keyMetadata?.isFile()) {
-    throw new Error('Updater signing key file could not be found.');
+  const keyArguments = [];
+  if (signingKeyPath) {
+    const resolvedKeyPath = resolve(signingKeyPath);
+    const keyMetadata = await stat(resolvedKeyPath).catch(() => null);
+    if (!keyMetadata?.isFile()) {
+      throw new Error('Updater signing key file could not be found.');
+    }
+    keyArguments.push('--private-key-path', resolvedKeyPath);
   }
 
   const preflightRoot = await mkdtemp(
@@ -46,21 +52,12 @@ export async function verifyUpdaterSigningCredentials({
     const signerEnvironment = sanitizeReleaseEnvironment(environment, {
       keepSigning: true,
     });
-    delete signerEnvironment.TAURI_SIGNING_PRIVATE_KEY;
+    if (signingKeyPath) delete signerEnvironment.TAURI_SIGNING_PRIVATE_KEY;
 
     try {
       await run(
         'npm.cmd',
-        [
-          'run',
-          'tauri',
-          '--',
-          'signer',
-          'sign',
-          '--private-key-path',
-          resolvedKeyPath,
-          probePath,
-        ],
+        ['run', 'tauri', '--', 'signer', 'sign', ...keyArguments, probePath],
         {
           cwd: workingDirectory,
           env: signerEnvironment,
@@ -82,7 +79,7 @@ async function main() {
     repositoryRoot,
     signingKeyPath: process.argv[2],
   });
-  console.log('Updater signing credentials verified. Starting local release.');
+  console.log('Updater signing credentials verified.');
 }
 
 const isEntrypoint =

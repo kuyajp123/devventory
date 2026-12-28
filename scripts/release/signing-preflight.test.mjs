@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { verifyUpdaterSigningCredentials } from './signing-preflight.mjs';
+import { runProcess } from './workspace.mjs';
+
+const repositoryRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+);
 
 async function signingKeyFixture() {
   const root = await mkdtemp(join(tmpdir(), 'devventory-signing-key-test-'));
@@ -90,6 +98,63 @@ test('fails closed and removes the probe when the password cannot unlock the key
     await rm(fixture.root, { recursive: true, force: true });
   }
 });
+
+test(
+  'verifies a signing key supplied through the environment',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'devventory-signing-key-test-'));
+    const keyPath = join(root, 'throwaway.key');
+    const password = 'throwaway-password';
+    try {
+      await runProcess(
+        'npm.cmd',
+        [
+          'run',
+          'tauri',
+          '--',
+          'signer',
+          'generate',
+          '--ci',
+          '--password',
+          password,
+          '--write-keys',
+          keyPath,
+        ],
+        { cwd: repositoryRoot, capture: true },
+      );
+
+      await verifyUpdaterSigningCredentials({
+        repositoryRoot,
+        environment: {
+          ...process.env,
+          TAURI_SIGNING_PRIVATE_KEY: await readFile(keyPath, 'utf8'),
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password,
+        },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'rejects an environment signing key that cannot be decoded',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    await assert.rejects(
+      verifyUpdaterSigningCredentials({
+        repositoryRoot,
+        environment: {
+          ...process.env,
+          TAURI_SIGNING_PRIVATE_KEY: Buffer.alloc(64, 0xff).toString('base64'),
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: 'throwaway-password',
+        },
+      }),
+      /could not be verified/i,
+    );
+  },
+);
 
 test('the PowerShell wrapper delegates password input to the paste-safe release entrypoint', async () => {
   const wrapper = await readFile(
