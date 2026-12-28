@@ -113,7 +113,7 @@ Errors use this envelope, without a `protocolVersion` field:
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `401 UNAUTHORIZED`                                              | Refresh the Firebase token and retry once; require sign-in if still rejected.            |
 | `403 EMAIL_VERIFICATION_REQUIRED`                               | Offer email verification and profile/token reload.                                       |
-| `403 DEVICE_REQUIRED`                                           | Mobile must not send a device header or write request; surface a safe integration error. |
+| `403 DEVICE_REQUIRED`                                           | Mobile must not send a device header or, outside `/v1/remote/`, a write request; surface a safe integration error. |
 | `409 WORKSPACE_REQUIRED`                                        | Guide the user to finish desktop setup.                                                  |
 | `410 SNAPSHOT_EXPIRED`                                          | Restart the pinned read as described above.                                              |
 | `422 INVALID_INPUT`                                             | Treat as a contract/request defect; avoid automatic retry.                               |

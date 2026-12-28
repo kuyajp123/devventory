@@ -34,6 +34,7 @@ pub(crate) struct Login {
 }
 pub(crate) struct Authorization {
     pub(crate) token: Zeroizing<String>,
+    pub(crate) expires_at: i64,
     pub(crate) generation: u64,
 }
 #[derive(Debug, thiserror::Error)]

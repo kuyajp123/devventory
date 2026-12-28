@@ -45,7 +45,9 @@ const scanSummary = {
 };
 
 export function installTauriBrowserMocks() {
-  mockWindows('main');
+  const windowLabel = new URLSearchParams(location.search).get('window');
+  mockWindows(windowLabel ?? 'main');
+  const remoteControl = createRemoteControlMock();
   const database = loadDatabase();
   const agentAccounts = database.agentAccounts;
   const credentialSources = database.credentialSources;
@@ -225,6 +227,11 @@ export function installTauriBrowserMocks() {
             quotas: 0,
           },
         };
+      }
+      if (command in remoteControl) {
+        return remoteControl[command as keyof typeof remoteControl](
+          commandArguments(args ?? {}),
+        );
       }
       if (command === 'health_check') {
         return 'Devventory Rust backend is running';
@@ -1600,6 +1607,81 @@ function validationIssueResponse(projectId: string, environmentId: string) {
     sourcePath: null,
     status: 'open',
     updatedAt: '2026-08-08T00:00:00.000Z',
+  };
+}
+
+/** A laptop whose phone scans the code as soon as it is shown. */
+function createRemoteControlMock() {
+  const at = Math.floor(Date.now() / 1000);
+  const status = {
+    activity: [] as Array<{ at: number; id: number; message: string }>,
+    connection: 'off',
+    enabled: false,
+    pairing: null as Record<string, unknown> | null,
+    phones: [] as Array<{ id: string; name: string; pairedAt: number }>,
+    testBlock: false,
+    testMode: true,
+  };
+  const countdown = {
+    endsAt: Date.now() + 60_000,
+    mode: 'normal',
+    phoneName: 'Pixel 8',
+    state: 'countdown',
+    testMode: true,
+  };
+  return {
+    answer_phone_pairing: ({ accepted }: Record<string, unknown>) => {
+      if (accepted) {
+        status.phones.push({
+          id: '44444444-4444-4444-8444-444444444444',
+          name: 'Pixel 8',
+          pairedAt: at,
+        });
+        status.connection = 'connected';
+        status.activity.unshift({
+          at,
+          id: 1,
+          message: "[TEST MODE] 'Pixel 8' was paired",
+        });
+      }
+      status.pairing = null;
+      return status;
+    },
+    cancel_shutdown_countdown: () => {
+      countdown.state = 'cancelled';
+      return null;
+    },
+    get_remote_control_status: () => status,
+    get_shutdown_countdown: () => countdown,
+    remove_paired_phone: () => {
+      status.phones = [];
+      status.connection = 'noPhones';
+      return status;
+    },
+    set_remote_control_enabled: ({ enabled }: Record<string, unknown>) => {
+      status.enabled = Boolean(enabled);
+      status.connection = enabled ? 'noPhones' : 'off';
+      return status;
+    },
+    set_remote_control_test_block: ({ blocked }: Record<string, unknown>) => {
+      status.testBlock = Boolean(blocked);
+      return status;
+    },
+    start_phone_pairing: () => {
+      const pairing = {
+        expiresAt: at + 300,
+        phoneName: null as string | null,
+        qrCode:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 3"><path d="M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM0 2h1v1H0z"/></svg>',
+        state: 'waiting',
+      };
+      status.pairing = pairing;
+      window.setTimeout(() => {
+        pairing.state = 'confirm';
+        pairing.phoneName = 'Pixel 8';
+      }, 1000);
+      return structuredClone(status);
+    },
   };
 }
 

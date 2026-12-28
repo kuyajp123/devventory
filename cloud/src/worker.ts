@@ -10,10 +10,14 @@ import {
 import type { SnapshotManifest } from './contracts.ts';
 import { ApiError, json, sha256, equal } from './http.ts';
 import { verifyFirebaseToken } from './firebase-auth.ts';
+import { handleRemoteRequest } from './remote-routes.ts';
 import { authorizeAccount, handleWorkspaceRequest } from './workspace-auth.ts';
+
+export { RemoteControl } from './remote-control.ts';
 
 export interface Env {
   DB: D1Database;
+  REMOTE_CONTROL?: DurableObjectNamespace;
   SYNC_WORKSPACE_ID: string;
   SYNC_PUBLISHER_DEVICE_ID: string;
   SYNC_PUBLISHER_TOKEN_HASH?: string;
@@ -440,15 +444,24 @@ export function createWorker(verify = verifyFirebaseToken) {
           path === '/v1/workspaces' ||
           path === '/v1/workspaces/claim' ||
           path === '/v1/devices';
+        const remotePath = path.startsWith('/v1/remote/');
         let env = baseEnv,
           publisher: boolean;
-        if (accountPath || credential.includes('.')) {
+        if (accountPath || remotePath || credential.includes('.')) {
           const identity = await verify(
             credential,
             baseEnv.FIREBASE_PROJECT_ID ?? '',
           );
           if (accountPath)
             return await handleWorkspaceRequest(
+              request,
+              baseEnv,
+              identity,
+              path,
+              async () => (await body(request, 4096)).value,
+            );
+          if (remotePath)
+            return await handleRemoteRequest(
               request,
               baseEnv,
               identity,

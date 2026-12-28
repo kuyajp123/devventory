@@ -259,7 +259,8 @@ fn metadata_chunks_are_bounded_for_large_trackers() {
     }
 }
 
-struct MemoryCredentials(std::sync::Mutex<std::collections::HashMap<String, String>>);
+#[derive(Default)]
+pub(crate) struct MemoryCredentials(std::sync::Mutex<std::collections::HashMap<String, String>>);
 impl super::credentials::Credentials for MemoryCredentials {
     fn save(&self, identity: &str, token: &str) -> Result<(), ()> {
         self.0

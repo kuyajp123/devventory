@@ -48,6 +48,25 @@ describe('invokeCommand', () => {
     });
   });
 
+  it.each([
+    'DISABLED',
+    'NOT_DEPLOYED',
+    'OFFLINE',
+    'PAIRING_ENDED',
+    'PHONE_LIMIT',
+    'SETUP_REQUIRED',
+  ])('explains the remote shutdown problem %s', async (problem) => {
+    const code = `REMOTE_CONTROL_${problem}`;
+    mockIPC(() => {
+      throw { code, message: 'untrusted backend details', recoverable: true };
+    });
+
+    await expect(invokeCommand('start_phone_pairing')).rejects.toMatchObject({
+      code,
+      message: expect.not.stringMatching(/untrusted|could not be completed/),
+    });
+  });
+
   it('uses a quota-label-specific safe message for quota conflicts', async () => {
     mockIPC(() => {
       throw {

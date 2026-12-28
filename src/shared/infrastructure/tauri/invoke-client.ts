@@ -60,6 +60,16 @@ const safeMessages: Record<string, string> = {
   PATH_OUTSIDE_ROOT:
     'Watched locations must stay inside the selected project folder.',
   PROJECT_ROOT_CONFLICT: 'That project folder is already registered.',
+  REMOTE_CONTROL_DISABLED: 'Turn on remote shutdown first.',
+  REMOTE_CONTROL_NOT_DEPLOYED:
+    'The cloud server does not support remote shutdown yet.',
+  REMOTE_CONTROL_OFFLINE:
+    'The cloud server is unreachable. Check your connection and retry.',
+  REMOTE_CONTROL_PAIRING_ENDED:
+    'That QR code is no longer valid. Show a new code.',
+  REMOTE_CONTROL_PHONE_LIMIT: 'Too many phones are paired. Remove one first.',
+  REMOTE_CONTROL_SETUP_REQUIRED:
+    'Connect this laptop to your account in Cloud Sync first.',
   ROOT_NOT_DIRECTORY: 'The selected project root is not a folder.',
   ROOT_NOT_FOUND: 'The selected project folder does not exist.',
   STORAGE_UNAVAILABLE: 'Local application data is unavailable.',

@@ -10,6 +10,7 @@ pub(crate) mod environment_tracker;
 pub(crate) mod file_inventory;
 pub(crate) mod markdown_reader;
 pub(crate) mod projects;
+pub(crate) mod remote_control;
 pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod validation_center;

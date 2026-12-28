@@ -5,6 +5,7 @@ import { ApiError, boundedText } from './http.ts';
 export interface FirebaseIdentity {
   uid: string;
   email: string;
+  expiresAt: number;
 }
 // Only Google's Firebase signing certificates are trusted. No request or env may override this URL.
 // https://firebase.google.com/docs/auth/admin/verify-id-tokens#verify_id_tokens_using_a_third-party_jwt_library
@@ -82,6 +83,7 @@ export async function verifyFirebaseToken(
       protectedHeader.kid.length > 256 ||
       !payload.sub ||
       payload.sub.length > 128 ||
+      typeof payload.exp !== 'number' ||
       typeof payload.iat !== 'number' ||
       payload.iat > now ||
       typeof payload.auth_time !== 'number' ||
@@ -93,7 +95,11 @@ export async function verifyFirebaseToken(
       throw new ApiError(401, 'UNAUTHORIZED');
     if (payload.email_verified !== true)
       throw new ApiError(403, 'EMAIL_VERIFICATION_REQUIRED');
-    return { uid: payload.sub, email: payload.email };
+    return {
+      uid: payload.sub,
+      email: payload.email,
+      expiresAt: payload.exp,
+    };
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(401, 'UNAUTHORIZED');

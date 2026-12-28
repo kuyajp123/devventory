@@ -9,6 +9,7 @@ import {
   ProjectOnboardingPage,
   ProjectRequiredRoute,
 } from '@/features/projects';
+import { RemoteControlSettingsSection } from '@/features/remote-control';
 import {
   AboutUpdatesSettingsSection,
   BackgroundStartupSettingsSection,
@@ -57,6 +58,7 @@ export const appRoutes: RouteObject[] = [
           { index: true, element: <Navigate replace to="notifications" /> },
           { path: 'notifications', Component: NotificationsSettingsSection },
           { path: 'cloud-sync', Component: CloudSyncSettingsSection },
+          { path: 'remote-shutdown', Component: RemoteControlSettingsSection },
           {
             path: 'background-startup',
             Component: BackgroundStartupSettingsSection,

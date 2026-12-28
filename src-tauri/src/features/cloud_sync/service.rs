@@ -24,6 +24,22 @@ pub(crate) struct ConfigureSync {
     pub(crate) device_id: String,
     pub(crate) publisher_token: Option<String>,
 }
+/// This laptop as the Worker knows it. Pausing Cloud Sync does not change it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RegisteredDevice {
+    pub(crate) owner_uid: String,
+    pub(crate) api_url: String,
+    pub(crate) workspace_id: uuid::Uuid,
+    pub(crate) device_id: uuid::Uuid,
+}
+/// Proof of both the account and this laptop, for one connection.
+pub(crate) struct DeviceSession {
+    pub(crate) device: RegisteredDevice,
+    pub(crate) device_token: Zeroizing<String>,
+    pub(crate) sign_in_token: Zeroizing<String>,
+    pub(crate) expires_at: i64,
+    pub(crate) generation: u64,
+}
 #[derive(Clone)]
 pub(crate) struct CloudSyncService {
     repository: SyncRepository,
@@ -53,7 +69,14 @@ impl Drop for ActiveGuard {
 }
 impl CloudSyncService {
     pub(crate) fn new(pool: SqlitePool, authentication: AuthService) -> Self {
-        let mut service = Self::with_credentials(pool, Arc::new(NativeCredentials));
+        Self::with_account(pool, Arc::new(NativeCredentials), authentication)
+    }
+    pub(crate) fn with_account(
+        pool: SqlitePool,
+        credentials: Arc<dyn Credentials>,
+        authentication: AuthService,
+    ) -> Self {
+        let mut service = Self::with_credentials(pool, credentials);
         service.authentication = Some(authentication);
         service
     }
@@ -187,6 +210,42 @@ impl CloudSyncService {
             }
             Ok((transport, credential, None))
         }
+    }
+    pub(crate) async fn registered_device(&self) -> Result<Option<RegisteredDevice>, SyncError> {
+        let config = self.repository.config().await?;
+        let (Some(owner_uid), Some(workspace), Some(device)) =
+            (config.owner_uid, config.workspace_id, config.device_id)
+        else {
+            return Ok(None);
+        };
+        let id =
+            |value: &str| uuid::Uuid::parse_str(value).map_err(|_| SyncError::InvalidConfiguration);
+        Ok(Some(RegisteredDevice {
+            owner_uid,
+            api_url: validate_url(&config.api_url)?,
+            workspace_id: id(&workspace)?,
+            device_id: id(&device)?,
+        }))
+    }
+    pub(crate) async fn device_session(&self) -> Result<DeviceSession, SyncError> {
+        let device = self
+            .registered_device()
+            .await?
+            .ok_or(SyncError::InvalidConfiguration)?;
+        let device_token = self.token(&self.repository.config().await?).await?;
+        let authorization = self
+            .authentication
+            .as_ref()
+            .ok_or(AuthError::Configuration)?
+            .authorization_for(&device.owner_uid)
+            .await?;
+        Ok(DeviceSession {
+            device,
+            device_token,
+            sign_in_token: authorization.token,
+            expires_at: authorization.expires_at,
+            generation: authorization.generation,
+        })
     }
     fn check_generation(&self, generation: Option<u64>) -> Result<(), SyncError> {
         if self.authentication_paused()

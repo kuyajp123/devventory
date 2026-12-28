@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-shutdown",
+  "description": "Capability for the remote shutdown countdown window",
+  "windows": ["remote-shutdown"],
+  "permissions": ["core:default", "core:window:allow-close"]
+}

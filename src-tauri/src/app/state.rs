@@ -20,6 +20,7 @@ use crate::features::file_inventory::{
     FileInventoryService, InventoryRuntime, SqliteFileInventoryRepository,
 };
 use crate::features::projects::{LocalProjectFilesystem, ProjectService, SqliteProjectRepository};
+use crate::features::remote_control::RemoteControlService;
 use crate::features::search::{SearchService, SqliteSearchRepository};
 use crate::features::settings::repository::{SettingsRepository, SqliteSettingsRepository};
 use crate::features::validation_center::{
@@ -36,6 +37,7 @@ use std::sync::Arc;
 pub(crate) struct AppState {
     database: Database,
     cloud_sync_service: CloudSyncService,
+    remote_control_service: RemoteControlService,
     authentication_service: AuthService,
     agent_usage_service: AgentUsageService,
     file_inventory_service: FileInventoryService,
@@ -51,6 +53,7 @@ pub(crate) struct AppState {
 }
 impl Drop for AppState {
     fn drop(&mut self) {
+        self.remote_control_service.stop();
         self.cloud_sync_service.shutdown();
     }
 }
@@ -138,11 +141,15 @@ impl AppState {
         );
 
         let authentication_service = AuthService::new();
+        let cloud_sync_service =
+            CloudSyncService::new(database.pool().clone(), authentication_service.clone());
         Ok(Self {
-            cloud_sync_service: CloudSyncService::new(
+            remote_control_service: RemoteControlService::new(
                 database.pool().clone(),
+                cloud_sync_service.clone(),
                 authentication_service.clone(),
             ),
+            cloud_sync_service,
             authentication_service,
             database,
             agent_usage_service,
@@ -166,6 +173,9 @@ impl AppState {
     }
     pub(crate) fn cloud_sync_service(&self) -> &CloudSyncService {
         &self.cloud_sync_service
+    }
+    pub(crate) fn remote_control_service(&self) -> &RemoteControlService {
+        &self.remote_control_service
     }
     pub(crate) fn authentication_service(&self) -> &AuthService {
         &self.authentication_service

@@ -72,6 +72,27 @@ fn profile(verified: bool) -> serde_json::Value {
     serde_json::json!({"users":[{"localId":"alice","email":"alice@example.com","emailVerified":verified}]})
 }
 
+/// A signed-in account for other features that need the real service.
+pub(crate) async fn signed_in(worker_url: &str, sign_in_url: &str, uid: &str) -> AuthService {
+    let service = AuthService::with_parts(
+        FirebaseConfig {
+            worker_url: worker_url.into(),
+            ..config()
+        },
+        FirebaseClient::for_test(sign_in_url).unwrap(),
+        Arc::new(MemoryStore::default()),
+    );
+    service
+        .sign_in(
+            format!("{uid}@example.com"),
+            "synthetic-password".into(),
+            false,
+        )
+        .await
+        .unwrap();
+    service
+}
+
 #[tokio::test]
 async fn sign_in_keeps_credentials_native_and_sign_out_removes_them() {
     let store = Arc::new(MemoryStore::default());

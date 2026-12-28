@@ -37,5 +37,8 @@ describe('SettingsPage', () => {
     expect(
       screen.getByRole('link', { name: 'Background & Startup' }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Remote Shutdown' }),
+    ).toHaveAttribute('href', '/settings/remote-shutdown');
   });
 });
