@@ -36,7 +36,6 @@ cd C:\Users\Paul\Projects\devventory
 - [🔒 Check for an Active Hosted Release](#-check-for-an-active-hosted-release)
 - [🔒 Check the Release Lock](#-check-the-release-lock)
 - [⚠️ Remove a Stale Release Lock](#️-remove-a-stale-release-lock)
-- [🚨 Bypass Local Push CI](#-bypass-local-push-ci)
 - [⭐ Commands You'll Probably Use Most](#-commands-youll-probably-use-most)
 - [🧠 Quick Mental Model](#-quick-mental-model)
 
@@ -50,7 +49,7 @@ cd C:\Users\Paul\Projects\devventory
 npm run ci:local
 ```
 
-**Does:** Runs the complete Devventory quality gate.
+**Does:** Runs the complete Devventory quality gate, the same one a release runs. Nothing else starts it automatically.
 
 Includes:
 
@@ -104,7 +103,7 @@ npm run test:release-tools
 npm run test:hooks
 ```
 
-**Does:** Verifies normal pushes, deletion-only pushes, mixed pushes, and protected `main` deletion behavior without pushing anything.
+**Does:** Verifies that pushes run no checks and that deleting remote `main` is blocked, without pushing anything.
 
 ---
 
@@ -117,17 +116,10 @@ git push
 **Does:**
 
 ```text
-git push
-   ↓
-pre-push hook
-   ↓
-npm run ci:local
-   ↓
-PASS → push continues
-FAIL → push canceled
+git push → GitHub (no checks run)
 ```
 
-You normally **do not need to run `npm run ci:local` manually before a code push**, because `git push` automatically invokes it. A push that only deletes remote feature branches skips local CI.
+Tests, lint, builds, and the audit run at release, not on push. Run `npm run ci:local` yourself before merging a risky change; otherwise the first full run happens after it is already on `main`.
 
 ---
 
@@ -137,7 +129,7 @@ You normally **do not need to run `npm run ci:local` manually before a code push
 git push -u origin feature/my-feature
 ```
 
-**Does:** Creates the remote branch and runs the complete local CI before the branch is uploaded.
+**Does:** Creates the remote branch and sets it as the upstream.
 
 Future pushes can simply use:
 
@@ -151,7 +143,7 @@ git push
 git push origin --delete feature/my-feature
 ```
 
-**Does:** Deletes the remote feature branch without running local CI. Remote `main` deletion is blocked locally and remains protected by the GitHub ruleset.
+**Does:** Deletes the remote feature branch. Remote `main` deletion is blocked locally and remains protected by the GitHub ruleset.
 
 ---
 
@@ -249,7 +241,8 @@ Committing automatically runs:
 ```text
 pre-commit
    ↓
-lint-staged
+lint-staged → auto-fixes and formats staged files
+              (TS/JS, CSS, HTML, Markdown, JSON, YAML, Rust)
 
 commit-msg
    ↓
@@ -301,8 +294,6 @@ merge into feature
 resolve conflicts if any
      ↓
 git push
-     ↓
-full local CI runs again
 ```
 
 ---
@@ -352,6 +343,8 @@ powershell.exe -File scripts/release-local.ps1 -SkipCi
 # Or passing through npm:
 npm run release:local -- --skip-ci
 ```
+
+⚠️ Pushes do not run any checks, so skipping them here can publish a release that was never tested. Use this only if `npm run ci:local` has just passed on the same commit.
 
 **Does:** Executes the real Devventory release process from your Windows computer.
 
@@ -614,26 +607,6 @@ or rerun the hosted GitHub workflow.
 
 ---
 
-## 🚨 Bypass Local Push CI
-
-```powershell
-git push --no-verify
-```
-
-⚠️ **Emergency only.**
-
-This skips the `pre-push` CI.
-
-If you deliberately use it, manually run:
-
-```powershell
-npm run ci:local
-```
-
-Do not treat `--no-verify` as proof that a release candidate passed CI.
-
----
-
 ## ⭐ Commands You'll Probably Use Most
 
 ```powershell
@@ -643,10 +616,10 @@ git status --short
 # Complete local test
 npm run ci:local
 
-# Push code + automatically run local CI
+# Push code (no checks run)
 git push
 
-# Delete a merged remote feature branch without local CI
+# Delete a merged remote feature branch
 git push origin --delete feature/my-feature
 
 # Update local main
@@ -673,11 +646,9 @@ npm run test:hooks
 ### Testing
 
 ```text
-git push
-   ↓
-LOCAL CI
-   ↓
-GitHub
+git commit → auto-fix lint and formatting
+git push   → no checks
+release    → every check, then publish
 ```
 
 ### Normal release
@@ -726,4 +697,4 @@ npm run ci:local
 git push
 ```
 
-The CI runs automatically.
+No checks run; they wait until release.

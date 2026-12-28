@@ -7,7 +7,7 @@
 
 ## Purpose
 
-Devventory runs its routine quality checks on the developer's Windows computer instead of automatically consuming GitHub-hosted Actions minutes. GitHub retains a manual-only workflow for exceptional diagnostics, while a repository-owned Git `pre-push` hook is the normal quality gate.
+Devventory runs its complete quality suite for each release, or whenever a developer starts it with `npm run ci:local`. Commits automatically lint and format the staged files. Pushes run no quality checks. GitHub retains a manual-only workflow for exceptional diagnostics.
 
 This manual records:
 
@@ -25,8 +25,8 @@ The previous workflow ran automatically on pushes and pull requests using GitHub
 
 The current decision is:
 
-1. Run the full quality gate locally before each push.
-2. Stop the push when any local check fails.
+1. Lint and format staged files automatically on each commit; run no quality checks on push.
+2. Run the full quality gate for each release, and stop the release when any check fails.
 3. Require pull requests for changes entering `main`.
 4. Keep GitHub Actions available only as an explicitly started fallback.
 5. Do not make hosted status checks a merge requirement while routine CI remains local.
@@ -40,25 +40,26 @@ flowchart LR
     A["Work on feature branch"] --> B["Commit"]
     B --> C["pre-commit and commit-msg hooks"]
     C --> D["git push"]
-    D --> E["Local pre-push CI: 13 checks"]
-    E -->|"Failure"| F["Push canceled; fix and retry"]
-    E -->|"Pass"| G["Feature branch reaches GitHub"]
+    D --> G["Feature branch reaches GitHub; no checks run"]
     G --> H["Open pull request to main"]
     H --> I["Merge on GitHub or through VS Code PR extension"]
     I --> J["Pull updated main locally"]
+    I --> K["Release runs all 15 checks"]
+    K -->|"Failure"| L["Nothing published; fix through a new PR"]
+    K -->|"Pass"| N["Signed release published"]
 ```
 
-The local CI runs when `git push` creates or updates a remote ref. A push that only deletes non-`main` remote branches skips the suite because it uploads no source changes. It does not run merely because a branch was merged on the GitHub website.
+`git push` never runs the suite. The hosted release that starts after a merge to `main` runs it on GitHub, and `npm run release:local` runs it on this computer.
 
 ## Files that own the setup
 
 | File                       | Responsibility                                                     |
 | -------------------------- | ------------------------------------------------------------------ |
 | `.githooks/install.mjs`    | Configures this checkout to use the tracked `.githooks` directory. |
-| `.githooks/pre-commit`     | Runs `lint-staged` for staged files.                               |
+| `.githooks/pre-commit`     | Fixes and formats staged files with `lint-staged`.                 |
 | `.githooks/commit-msg`     | Enforces Conventional Commit messages with commitlint.             |
-| `.githooks/pre-push`       | Delegates push-ref classification to the tracked Node handler.     |
-| `scripts/git/pre-push.mjs` | Skips deletion-only pushes, protects `main`, and starts local CI.  |
+| `.githooks/pre-push`       | Delegates to the tracked Node handler; runs no quality checks.     |
+| `scripts/git/pre-push.mjs` | Blocks deletion of the remote `main` branch.                       |
 | `scripts/local-ci.ps1`     | Defines the ordered, fail-fast local checks.                       |
 | `package.json`             | Exposes `npm run ci:local` and installs hooks through `prepare`.   |
 | `.github/workflows/ci.yml` | Provides the manual-only GitHub-hosted fallback.                   |
@@ -127,7 +128,9 @@ Run the complete suite manually at any time:
 npm run ci:local
 ```
 
-The same command runs automatically when a push creates or updates a remote ref. Deletion-only feature-branch pushes are intentionally excluded.
+Every release runs the same command before building the installer. Pushes and pull requests do not run it.
+
+Run it yourself before merging a change you are unsure about. Otherwise the release after the merge is the first time the checks run, and a failure stops that release while the change is already on `main`.
 
 ### Ordered checks
 
@@ -171,7 +174,7 @@ For an intentional parallel stress run from `src-tauri`, use `cargo test -- --te
 
 ### Last verified baseline
 
-The full hook path was verified on 2026-08-13 by running Git's actual `pre-push` hook. Results at that snapshot:
+The full suite was verified on 2026-08-13, when the `pre-push` hook still ran it. Results at that snapshot:
 
 - complete suite: 11/11 stages passed in 8 minutes 30 seconds;
 - unit tests: 416 passed and 1 skipped across 92 test files;
@@ -184,29 +187,11 @@ The test counts, duration, bundle warning, and RustSec advisory count can change
 
 ## What happens during a push
 
-Run a normal push without `--no-verify`:
-
 ```powershell
 git push
 ```
 
-Expected beginning of the output:
-
-```text
-Running Devventory local CI before push...
-> devventory@0.1.0 ci:local
-[1/12] Frontend lint
-```
-
-When every check succeeds, Git continues the push. When one check returns a nonzero exit code:
-
-1. the local runner stops immediately;
-2. the `pre-push` hook fails;
-3. Git cancels the push;
-4. no commits from that push are uploaded;
-5. fix the reported failure and run `git push` again.
-
-Each push attempt starts a fresh suite. Results are not cached and reused as approval for a later push.
+The push goes straight to GitHub. The `pre-push` hook only refuses to delete the remote `main` branch; it runs no lint, tests, builds, or audits. To check your work first, run `npm run ci:local` or a single command such as `npm run test:unit`.
 
 ### Safe dry-run verification
 
@@ -256,7 +241,10 @@ git commit -m "<type>(<scope>): <description>"
 
 The commit automatically runs:
 
-- `pre-commit`: lint-staged;
+- `pre-commit`: `lint-staged`, which fixes the staged files and includes the fixes in the commit:
+  - TypeScript and JavaScript: `eslint --fix`, then Prettier;
+  - CSS, HTML, Markdown, JSON, and YAML: Prettier;
+  - Rust: `rustfmt`;
 - `commit-msg`: Conventional Commit validation.
 
 Examples:
@@ -267,6 +255,8 @@ fix(search): preserve project filter after refresh
 chore(ci): update local quality tooling
 ```
 
+You do not need to run lint or formatting fixes by hand. A lint error that cannot be fixed automatically stops the commit. Commits made with `--no-verify` skip these fixes, and nothing checks them again until the release.
+
 ### 4. Verify the pushed tree is intentional
 
 ```powershell
@@ -274,7 +264,7 @@ git status --short
 git log -1 --oneline
 ```
 
-Prefer an empty `git status --short` before pushing. Git pushes commits, but the current local runner tests the entire working directory. Uncommitted edits could therefore make the tested files differ from the commit being uploaded.
+Prefer an empty `git status --short` before pushing. Git pushes commits, but `npm run ci:local` tests the entire working directory. Uncommitted edits could therefore make the tested files differ from the commit being uploaded.
 
 ### 5. Push the feature branch
 
@@ -290,7 +280,7 @@ For later pushes:
 git push
 ```
 
-Every push runs the complete local gate again.
+Pushes run no quality checks.
 
 ### 6. Open the pull request
 
@@ -304,7 +294,7 @@ Before creating the pull request, confirm:
 
 - **base:** `main`;
 - **compare:** the intended feature branch;
-- the latest commit SHA is the commit that passed the local push;
+- `npm run ci:local` has passed on the latest commit if the change is risky;
 - the commit list includes every intended feature commit;
 - the Files changed tab contains no unrelated or secret files.
 
@@ -323,7 +313,7 @@ Preferred options:
 
 Both options satisfy the protected branch's pull-request rule.
 
-GitHub performs this merge remotely. The local `pre-push` hook does not run again at the moment GitHub creates the merge. The quality evidence is the successful push of the feature branch.
+GitHub performs this merge remotely. The merge starts the hosted release, which runs the complete suite before publishing. A pushed branch is not evidence that any check passed.
 
 ### 8. Synchronize local `main`
 
@@ -340,11 +330,11 @@ git pull --ff-only
 git push origin --delete feature/<short-feature-name>
 ```
 
-When every ref in the push is a non-`main` remote branch deletion, the hook prints `Skipping Devventory local CI: remote branch deletion only.` and allows Git to continue without running the suite. A mixed push containing any creation or update still runs the complete local CI. Deleting remote `main` is blocked locally; the GitHub ruleset remains the authoritative protection for operations performed outside this checkout.
+Deleting remote `main` is blocked locally; the GitHub ruleset remains the authoritative protection for operations performed outside this checkout.
 
 ### If `main` changes before the PR is merged
 
-Update the feature branch locally, resolve any integration issues, and push it again so the updated branch receives a fresh local CI run:
+Update the feature branch locally, resolve any integration issues, and push it again:
 
 ```powershell
 git switch feature/<short-feature-name>
@@ -388,12 +378,7 @@ Use **For pull requests only** when the goal is to prevent accidental direct pus
 
 The listed rules do not require a GitHub status check, so the absence of an automatic hosted Actions run does not leave a required check permanently pending.
 
-The ruleset also does not prove that local CI ran. Local enforcement depends on:
-
-- the checkout having `.githooks` installed;
-- the push being made without `--no-verify`;
-- the developer not changing files during the run;
-- the feature branch actually being pushed before it is merged.
+The ruleset also does not prove that local CI ran. Nothing runs it before a merge unless a developer does.
 
 ## VS Code behavior
 
@@ -403,13 +388,11 @@ Committing through VS Code uses Git and should invoke the tracked `pre-commit` a
 
 ### Sync Changes
 
-VS Code's **Sync Changes** normally pulls remote updates and then pushes local commits. The local `pre-push` hook runs during the push portion.
+VS Code's **Sync Changes** normally pulls remote updates and then pushes local commits. Important edge case: Sync may pull and change local files. If a local CI run is already testing the checkout, the files under test can change during that run.
 
-Important edge case: Sync may pull and change local files before the push hook begins. If another local CI run is already testing the checkout, the files under test can change during that earlier run.
+### Concurrent CI runs
 
-### Concurrent pushes or manual CI runs
-
-The current runner has no single-process lock. If local CI is already running and another push begins, a second complete suite may run concurrently. The current decision is to allow this because each push should validate its own current changes.
+The current runner has no single-process lock. Starting local CI or a local release while another run is active runs a second complete suite concurrently.
 
 Possible contention includes:
 
@@ -418,7 +401,7 @@ Possible contention includes:
 - Cargo's shared `target` directory;
 - CPU and memory pressure.
 
-If a concurrent run fails in an unusual way, wait for the other run to finish and retry the push before diagnosing it as an application regression.
+If a concurrent run fails in an unusual way, wait for the other run to finish and retry before diagnosing it as an application regression.
 
 ### Merge Branch in Source Control
 
@@ -439,27 +422,21 @@ To start it deliberately:
 
 This run consumes GitHub-hosted Actions resources.
 
-The manual hosted workflow is a fallback, not the authoritative mirror of the local script. At the current snapshot it does not explicitly run `npm run format:check` or `cargo fmt --check`, while the local 11-stage suite does.
+The manual hosted workflow is a fallback, not the authoritative mirror of the local script. At the current snapshot it does not explicitly run `npm run format:check` or `cargo fmt --check`, while the local 15-stage suite does.
 
 ## Bypasses and limitations
 
 ### `--no-verify`
 
-This command bypasses `pre-push`:
-
-```powershell
-git push --no-verify
-```
-
-Reserve it for a deliberate emergency. If it is used, run `npm run ci:local` separately and record why the normal gate was bypassed.
+`git commit --no-verify` skips the automatic lint and formatting fixes and the commit-message check. `git push --no-verify` skips only the guard against deleting remote `main`. Neither is normally needed.
 
 ### No server-side local-CI status
 
 GitHub does not receive a success status from the local script. Consequently:
 
 - GitHub cannot display the local result as a required check;
-- GitHub website merges do not rerun the suite;
-- another machine without installed hooks can push without running it;
+- a pushed branch or open pull request may never have passed the suite;
+- a failure may first appear in the release that follows the merge;
 - administrator bypass permissions can still override the branch ruleset.
 
 If multiple untrusted contributors begin pushing, reconsider a self-hosted runner or another server-visible status mechanism.
@@ -478,7 +455,7 @@ Those tasks remain future release-automation work.
 
 ## Troubleshooting
 
-### Push does not show the local CI banner
+### Commits are not linted or formatted automatically
 
 Check the active hook path:
 
@@ -491,8 +468,6 @@ If needed:
 ```powershell
 npm run prepare
 ```
-
-Also confirm that the branch has at least one commit/ref update to push. A branch that is already synchronized may simply report that everything is up to date. A deletion-only feature-branch push intentionally shows the skip message instead of the CI banner.
 
 ### Frontend dependencies are missing
 
@@ -521,7 +496,7 @@ Review the advisory list and exit code. The last verified snapshot reported 17 a
 
 Capture and report:
 
-1. the `[n/12]` stage name;
+1. the `[n/15]` stage name;
 2. the exact command and first relevant error;
 3. the final exit code;
 4. `git status --short`;
@@ -532,11 +507,11 @@ Never include signing-key contents, signing passwords, GitHub tokens, `.env` val
 
 ## Automated updater-release handoff
 
-Release automation is implemented separately from routine CI. Feature-branch pushes still use local pre-push checks and do not consume Actions minutes. The hosted release workflow runs only when `main` changes or a maintainer explicitly retries it with `workflow_dispatch`.
+Release automation is implemented separately from routine CI. Feature-branch pushes run no checks and do not consume Actions minutes. The hosted release workflow runs only when `main` changes or a maintainer explicitly retries it with `workflow_dispatch`.
 
 The default hosted path and local fallback share one recovery-first release engine. See the [Dual-Path Release Workflow Manual](./dual-path-release-workflow-manual.md) for setup and operation.
 
-Routine push/PR CI remains local. Only the production release job deliberately uses GitHub-hosted resources after protected `main` changes.
+Routine CI remains local and manually started. Only the production release job deliberately uses GitHub-hosted resources after protected `main` changes.
 
 ### Release automation must eventually perform
 

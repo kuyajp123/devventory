@@ -101,10 +101,11 @@
     "wrangler": "4.149.0"
   },
   "lint-staged": {
-    "*.{ts,tsx}": [
-      "eslint --fix",
+    "*.{ts,tsx,js,cjs,mjs}": [
+      "eslint --fix --no-warn-ignored",
       "prettier --write"
     ],
-    "*.{css,html,md,mjs,yml,yaml}": "prettier --write"
+    "*.{css,html,md,json,jsonc,yml,yaml}": "prettier --write",
+    "src-tauri/**/*.rs": "rustfmt --edition 2021"
   }
 }

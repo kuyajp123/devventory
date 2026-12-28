@@ -19,7 +19,7 @@ Desktop development uses a separate `com.paul.devventory.dev` data and credentia
 
 ## Local CI automation
 
-GitHub-hosted CI does not run automatically on pushes or pull requests. The repository's Git `pre-push` hook runs the complete local suite before every `git push`; a failing check exits nonzero and prevents the push. `npm ci` installs the tracked hooks automatically through the package `prepare` script.
+GitHub-hosted CI does not run automatically on pushes or pull requests. The `pre-commit` hook automatically lints and formats staged files. Pushes run no quality checks: every release runs the complete local suite and stops if any check fails. `npm ci` installs the tracked hooks automatically through the package `prepare` script.
 
 Prepare a new Windows checkout once with:
 
@@ -30,7 +30,7 @@ rustup component add clippy rustfmt
 cargo install cargo-audit --locked
 ```
 
-Run the same gate at any time with `npm run ci:local`. Git's `git push --no-verify` escape hatch bypasses the local hook and should be reserved for a deliberate emergency. The GitHub Actions workflow remains manual-only as an explicit hosted fallback and consumes no runner minutes unless a maintainer starts it from the Actions page.
+Run the same suite yourself at any time with `npm run ci:local`, especially before merging a risky change to `main`. The GitHub Actions workflow remains manual-only as an explicit hosted fallback and consumes no runner minutes unless a maintainer starts it from the Actions page.
 
 See the [Local CI and Protected Main Workflow Manual](docs/local-ci-protected-main-workflow-manual.md) for setup, feature-branch and pull-request procedures, VS Code behavior, troubleshooting, and limitations.
 
