@@ -92,6 +92,14 @@ countdown is running and its laptop sent it). When `active` is false, stop check
 reporting. `laptopConnected` can stay true for a while after a laptop suddenly
 loses its network.
 
+**Checking the connection:** `GET /v1/remote/phones/:phoneId` from the phone answers
+`{ protocolVersion: 1, phoneId, laptopConnected }`. It only reads: it creates no
+request and sends the laptop nothing. `laptopConnected` means that Devventory on the
+computer has a live connection, not that the computer is on. It is false when the
+computer is on but Devventory is closed, signed out, or has remote shutdown turned
+off. It can stay true for a while after sudden network loss, sleep, or a power cut. A
+phone that is unknown or was removed gets `403 PHONE_NOT_PAIRED`.
+
 **Cancelling:** `POST /v1/remote/requests/:id/cancel` from the phone, with an empty
 JSON body, answers like reading the request. It is not signed, because it can only
 keep the laptop on. Repeating it, or sending it too late, is harmless. Offer it only

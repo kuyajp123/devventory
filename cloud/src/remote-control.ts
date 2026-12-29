@@ -48,6 +48,7 @@ export type RemoteCommand =
   | { type: 'readPairing'; pairingId: string }
   | { type: 'resolvePairing'; pairingId: string; accepted: boolean }
   | { type: 'removePhone'; phoneId: string }
+  | { type: 'readPhone'; phoneId: string }
   | { type: 'createRequest'; request: ShutdownRequest }
   | { type: 'readRequest'; requestId: string }
   | { type: 'cancelRequest'; requestId: string };
@@ -173,6 +174,8 @@ export class RemoteControl {
         return this.resolvePairing(command.pairingId, command.accepted);
       case 'removePhone':
         return this.removePhone(command.phoneId);
+      case 'readPhone':
+        return this.readPhone(command.phoneId);
       case 'createRequest':
         return this.createRequest(command.request, laptop);
       case 'readRequest':
@@ -374,6 +377,12 @@ export class RemoteControl {
       id,
     );
     return { phoneId: id };
+  }
+
+  private readPhone(id: string) {
+    if (!this.sql('SELECT id FROM phones WHERE id=?', id).length)
+      throw new ApiError(403, 'PHONE_NOT_PAIRED');
+    return { phoneId: id, laptopConnected: this.liveSockets().length > 0 };
   }
 
   private request(id: string) {

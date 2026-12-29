@@ -69,6 +69,12 @@ const routes: Route[] = [
     command: async (phoneId) => ({ type: 'removePhone', phoneId }),
   },
   {
+    method: 'GET',
+    path: /^\/v1\/remote\/phones\/([a-f0-9-]{36})$/,
+    role: 'phone',
+    command: async (phoneId) => ({ type: 'readPhone', phoneId }),
+  },
+  {
     method: 'POST',
     path: /^\/v1\/remote\/requests$/,
     role: 'phone',

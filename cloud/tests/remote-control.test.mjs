@@ -479,6 +479,105 @@ test('shows when the laptop drops off and when a step goes quiet', async (t) => 
   assert.deepEqual([next.status, next.active], [200, true]);
 });
 
+const readPhone = (remote, uid, phoneId) =>
+  remote.send(uid, 'GET', `/v1/remote/phones/${phoneId}`);
+
+test('a phone can ask whether the laptop is connected', async (t) => {
+  const remote = await startRemote(t);
+  const alice = await remote.laptop('alice');
+  const phoneId = await pair(remote, alice);
+  const read = () => readPhone(remote, 'alice', phoneId);
+  assert.deepEqual(await read(), {
+    status: 200,
+    code: undefined,
+    protocolVersion: 1,
+    phoneId,
+    laptopConnected: false,
+  });
+
+  const socket = await remote.connect('alice', alice.device);
+  const connected = await read();
+  assert.deepEqual([connected.status, connected.laptopConnected], [200, true]);
+
+  socket.drop();
+  for (let attempt = 0; (await read()).laptopConnected; attempt++)
+    assert.ok(attempt < 100, 'the laptop still looks connected');
+  assert.equal((await read()).status, 200);
+});
+
+test('only a paired phone can ask about the connection', async (t) => {
+  const remote = await startRemote(t);
+  await remote.send('alice', 'POST', '/v1/workspaces', { body: {} });
+  const early = await readPhone(remote, 'alice', crypto.randomUUID());
+  assert.deepEqual([early.status, early.code], [409, 'LAPTOP_REQUIRED']);
+
+  const alice = await remote.laptop('alice');
+  await remote.connect('alice', alice.device);
+  const phoneId = await pair(remote, alice);
+  const refused = async (id) => {
+    const { status, code, laptopConnected } = await readPhone(
+      remote,
+      'alice',
+      id,
+    );
+    assert.deepEqual(
+      [status, code, laptopConnected],
+      [403, 'PHONE_NOT_PAIRED', undefined],
+    );
+  };
+  await refused(crypto.randomUUID());
+  assert.equal((await readPhone(remote, 'alice', phoneId)).status, 200);
+  await remote.send('alice', 'DELETE', `/v1/remote/phones/${phoneId}`, {
+    device: alice.device,
+  });
+  await refused(phoneId);
+});
+
+test('another account cannot read a phone or its connection', async (t) => {
+  const remote = await startRemote(t);
+  const [alice, bob] = [
+    await remote.laptop('alice'),
+    await remote.laptop('bob'),
+  ];
+  const alicePhone = await pair(remote, alice);
+  const bobPhone = await pair(remote, bob);
+  await remote.connect('alice', alice.device);
+
+  const other = await readPhone(remote, 'bob', alicePhone);
+  assert.deepEqual([other.status, other.code], [403, 'PHONE_NOT_PAIRED']);
+  assert.equal(other.laptopConnected, undefined);
+  const own = await readPhone(remote, 'bob', bobPhone);
+  assert.deepEqual([own.status, own.laptopConnected], [200, false]);
+  assert.equal(
+    (await readPhone(remote, 'alice', alicePhone)).laptopConnected,
+    true,
+  );
+});
+
+test('asking about the connection changes nothing', async (t) => {
+  const remote = await startRemote(t);
+  const alice = await remote.laptop('alice');
+  const phoneId = await pair(remote, alice);
+  const socket = await remote.connect('alice', alice.device);
+  for (let attempt = 0; attempt < 3; attempt++)
+    assert.equal((await readPhone(remote, 'alice', phoneId)).status, 200);
+  assert.deepEqual(await settled(socket), []);
+
+  // A request made by reading would block this one as REQUEST_ACTIVE.
+  const request = shutdown(alice, phoneId);
+  const path = `/v1/remote/requests/${request.requestId}`;
+  const created = await remote.send('alice', 'POST', '/v1/remote/requests', {
+    body: request,
+  });
+  assert.equal(created.status, 200);
+  assert.equal((await readPhone(remote, 'alice', phoneId)).status, 200);
+  assert.deepEqual(await remote.send('alice', 'GET', path), created);
+  assert.deepEqual(
+    (await settled(socket)).map(({ type }) => type),
+    ['request'],
+  );
+});
+
 // A shutdown request whose phone and laptop are ready, and what each can do.
 async function requested(t, { connected = true } = {}) {
   const remote = await startRemote(t);
