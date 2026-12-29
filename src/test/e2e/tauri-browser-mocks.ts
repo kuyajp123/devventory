@@ -1627,6 +1627,7 @@ function createRemoteControlMock() {
     endsAt: Date.now() + 60_000,
     mode: 'normal',
     phoneName: 'Pixel 8',
+    refusal: null,
     state: 'countdown',
     testMode: true,
   };

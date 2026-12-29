@@ -1,6 +1,7 @@
 import { ApiError, json } from './http.ts';
 import {
   CLOCK_SKEW_SECONDS,
+  COUNTDOWN_LIMIT_SECONDS,
   laptopMessageSchema,
   PAIRING_LIFETIME_SECONDS,
 } from './remote-contracts.ts';
@@ -21,9 +22,16 @@ const allowedNext: Record<string, readonly string[]> = {
   countdown: ['cancelled', 'shutting_down'],
   shutting_down: ['blocked'],
 };
+// Added after the first release. A request from before then may already have
+// reached the laptop, so it counts as delivered.
+const addedColumns = {
+  delivered: 'INTEGER NOT NULL DEFAULT 1',
+  cancel_asked: 'INTEGER NOT NULL DEFAULT 0',
+  ends_at_ms: 'INTEGER',
+};
 // How long an unfinished step may keep another request from starting.
 const activeSeconds: Record<string, number> = {
-  countdown: 90,
+  countdown: COUNTDOWN_LIMIT_SECONDS,
   shutting_down: 60,
 };
 
@@ -41,7 +49,8 @@ export type RemoteCommand =
   | { type: 'resolvePairing'; pairingId: string; accepted: boolean }
   | { type: 'removePhone'; phoneId: string }
   | { type: 'createRequest'; request: ShutdownRequest }
-  | { type: 'readRequest'; requestId: string };
+  | { type: 'readRequest'; requestId: string }
+  | { type: 'cancelRequest'; requestId: string };
 
 type PairingRow = {
   id: string;
@@ -59,6 +68,9 @@ type RequestRow = {
   expires_at: number;
   active_until: number;
   updated_at: number;
+  delivered: number;
+  cancel_asked: number;
+  ends_at_ms: number | null;
 };
 
 // One instance per workspace, reachable only through the authorized routes in
@@ -87,6 +99,10 @@ export class RemoteControl {
         updated_at INTEGER NOT NULL
       );
     `);
+    const columns = this.sql<{ name: string }>('PRAGMA table_info(requests)');
+    for (const [name, type] of Object.entries(addedColumns))
+      if (!columns.some((column) => column.name === name))
+        this.sql(`ALTER TABLE requests ADD COLUMN ${name} ${type}`);
   }
 
   now() {
@@ -161,6 +177,8 @@ export class RemoteControl {
         return this.createRequest(command.request, laptop);
       case 'readRequest':
         return this.requestView(this.request(command.requestId));
+      case 'cancelRequest':
+        return this.cancelRequest(this.request(command.requestId));
     }
   }
 
@@ -204,8 +222,16 @@ export class RemoteControl {
     for (const row of this.sql<RequestRow>(
       "SELECT * FROM requests WHERE state='waiting' AND expires_at>?",
       now,
-    ))
+    )) {
       this.send(server, this.requestMessage(row.payload));
+      this.markDelivered(row.id);
+    }
+    // The laptop may have been away when the phone cancelled.
+    for (const row of this.sql<RequestRow>(
+      "SELECT * FROM requests WHERE state='countdown' AND cancel_asked=1 AND active_until>?",
+      now,
+    ))
+      this.send(server, this.cancelMessage(row));
     await this.scheduleAlarm();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -242,8 +268,11 @@ export class RemoteControl {
     }
   }
 
+  // Returns whether a laptop may have received it.
   private deliver(message: object) {
-    for (const socket of this.liveSockets()) this.send(socket, message);
+    const sockets = this.liveSockets();
+    for (const socket of sockets) this.send(socket, message);
+    return sockets.length > 0;
   }
 
   private pairing(id: string) {
@@ -359,6 +388,8 @@ export class RemoteControl {
   // An inactive countdown or shutdown means the laptop stopped reporting.
   private requestView(row: RequestRow) {
     const active = row.active_until > this.now();
+    const laptopConnected = this.liveSockets().length > 0;
+    const endsAt = row.state === 'countdown' && active ? row.ends_at_ms : null;
     return {
       requestId: row.id,
       state: row.state === 'waiting' && !active ? 'expired' : row.state,
@@ -366,8 +397,42 @@ export class RemoteControl {
       reason: row.reason,
       testMode: row.test_mode === null ? null : row.test_mode === 1,
       expiresAt: row.expires_at,
-      laptopConnected: this.liveSockets().length > 0,
+      laptopConnected,
+      canCancel:
+        this.isUndelivered(row) || (endsAt !== null && laptopConnected),
+      millisecondsLeft:
+        endsAt === null ? null : Math.max(0, endsAt - Date.now()),
     };
+  }
+
+  private markDelivered(id: string) {
+    this.sql('UPDATE requests SET delivered=1 WHERE id=?', id);
+  }
+
+  private isUndelivered(row: RequestRow) {
+    return (
+      row.state === 'waiting' && row.active_until > this.now() && !row.delivered
+    );
+  }
+
+  private cancelMessage(row: RequestRow) {
+    return { type: 'cancel', requestId: row.id };
+  }
+
+  // Only the laptop knows whether it stopped, so its report decides the state,
+  // unless it never got the request.
+  private cancelRequest(row: RequestRow) {
+    if (this.isUndelivered(row))
+      this.sql(
+        "UPDATE requests SET state='cancelled',active_until=0,updated_at=? WHERE id=?",
+        this.now(),
+        row.id,
+      );
+    else if (row.state === 'waiting' || row.state === 'countdown') {
+      this.sql('UPDATE requests SET cancel_asked=1 WHERE id=?', row.id);
+      if (row.ends_at_ms !== null) this.deliver(this.cancelMessage(row));
+    }
+    return this.requestView(this.request(row.id));
   }
 
   private requestMessage(payload: string) {
@@ -397,7 +462,7 @@ export class RemoteControl {
     )
       throw new ApiError(409, 'REQUEST_ACTIVE');
     this.sql(
-      "INSERT INTO requests (id,phone_id,payload,state,expires_at,active_until,updated_at) VALUES (?,?,?,'waiting',?,?,?)",
+      "INSERT INTO requests (id,phone_id,payload,state,expires_at,active_until,updated_at,delivered) VALUES (?,?,?,'waiting',?,?,?,0)",
       request.requestId,
       request.phoneId,
       payload,
@@ -405,7 +470,8 @@ export class RemoteControl {
       request.expiresAt + REPORT_GRACE_SECONDS,
       now,
     );
-    this.deliver(this.requestMessage(payload));
+    if (this.deliver(this.requestMessage(payload)))
+      this.markDelivered(request.requestId);
     return this.requestView(this.request(request.requestId));
   }
 
@@ -426,14 +492,20 @@ export class RemoteControl {
       throw new ApiError(409, 'STATE_CONFLICT');
     const now = this.now();
     this.sql(
-      'UPDATE requests SET state=?,reason=?,test_mode=?,active_until=?,updated_at=? WHERE id=?',
+      'UPDATE requests SET state=?,reason=?,test_mode=?,active_until=?,updated_at=?,ends_at_ms=? WHERE id=?',
       report.state,
       report.reason ?? null,
       report.testMode ? 1 : 0,
       report.state in activeSeconds ? now + activeSeconds[report.state] : 0,
       now,
+      report.millisecondsLeft === undefined
+        ? null
+        : Date.now() + report.millisecondsLeft,
       row.id,
     );
+    // The phone cancelled before the laptop said that it was counting.
+    if (row.cancel_asked && report.millisecondsLeft !== undefined)
+      this.deliver(this.cancelMessage(row));
   }
 
   private async scheduleAlarm() {

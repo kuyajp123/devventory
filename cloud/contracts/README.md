@@ -68,23 +68,35 @@ Expiry, clock, and repeated-request checks are tested in each part.
 
 **WebSocket messages**
 
-| Sent by | Message                                                          |
-| ------- | ---------------------------------------------------------------- |
-| Worker  | `{ type: "pairing", pairingId, phone }`                          |
-| Worker  | `{ type: "request", request }`                                   |
-| Worker  | `{ type: "ack", requestId, state }` or `{ type: "error", code }` |
-| Laptop  | `{ type: "state", requestId, state, testMode, reason? }`         |
+| Sent by | Message                                                                     |
+| ------- | --------------------------------------------------------------------------- |
+| Worker  | `{ type: "pairing", pairingId, phone }`                                     |
+| Worker  | `{ type: "request", request }`                                              |
+| Worker  | `{ type: "cancel", requestId }`                                             |
+| Worker  | `{ type: "ack", requestId, state }` or `{ type: "error", code }`            |
+| Laptop  | `{ type: "state", requestId, state, testMode, reason?, millisecondsLeft? }` |
 
 The same pairing or request can arrive again after reconnecting. Reports move only
 from `waiting` to `countdown`, `expired`, or `rejected`; from `countdown` to
-`cancelled` or `shutting_down`; and from `shutting_down` to `blocked`. Close code
-4000 means a newer connection replaced this one, and 4001 means its sign-in expired.
+`cancelled` or `shutting_down`; and from `shutting_down` to `blocked`. A laptop
+sends `millisecondsLeft` only with `countdown`, and only if it understands `cancel`.
+The reason `locked` comes only with `blocked`, because Windows refuses a normal
+shutdown of a locked laptop. Every other reason comes only with `rejected`.
+Close code 4000 means a newer connection replaced this one, and 4001 means its
+sign-in expired.
 
 **Reading a request** returns `state`, `reason`, `testMode`, `expiresAt`,
-`laptopConnected`, and `active`. When `active` is false, stop checking. A
+`laptopConnected`, `active`, `canCancel`, and `millisecondsLeft` (null unless a
+countdown is running and its laptop sent it). When `active` is false, stop checking. A
 `countdown` or `shutting_down` that is no longer active means the laptop stopped
 reporting. `laptopConnected` can stay true for a while after a laptop suddenly
 loses its network.
+
+**Cancelling:** `POST /v1/remote/requests/:id/cancel` from the phone, with an empty
+JSON body, answers like reading the request. It is not signed, because it can only
+keep the laptop on. Repeating it, or sending it too late, is harmless. Offer it only
+while `canCancel` is true. The state stays `countdown` until the laptop reports
+`cancelled`, except that a request the laptop never got is cancelled at once.
 
 | Error                                  | Meaning                                       |
 | -------------------------------------- | --------------------------------------------- |

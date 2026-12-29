@@ -26,6 +26,7 @@ const counting: ShutdownCountdown = {
   phoneName: 'Pixel 8',
   mode: 'normal',
   state: 'countdown',
+  refusal: null,
   endsAt: START + 60_000,
   testMode: true,
 };
@@ -104,6 +105,23 @@ describe('Shutdown countdown window', () => {
       await screen.findByRole('button', { name: 'Cancel shutdown' }),
     );
     expect(await screen.findByText(/Close this window/)).toHaveRole('alert');
+  });
+
+  it('says why Windows refused instead of guessing', async () => {
+    render(<ShutdownCountdownApp />);
+    await screen.findByRole('timer');
+    await change({
+      ...counting,
+      state: 'blocked',
+      testMode: false,
+      refusal: 'this computer is locked',
+    });
+    expect(
+      await screen.findByText(
+        'Windows did not shut down: this computer is locked.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/unsaved work/)).toBeNull();
   });
 
   it('never says that a real shutdown is a test', async () => {

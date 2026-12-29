@@ -126,3 +126,35 @@ test('laptop messages carry a reason only for rejections', () => {
     false,
   );
 });
+
+test('laptop messages say that the laptop is locked only when blocked', () => {
+  const accepts = (state, reason) =>
+    laptopMessageSchema.safeParse({
+      type: 'state',
+      requestId: fixture.requests[0].request.requestId,
+      state,
+      testMode: false,
+      reason,
+    }).success;
+  assert.equal(accepts('blocked', undefined), true);
+  assert.equal(accepts('blocked', 'locked'), true);
+  assert.equal(accepts('blocked', 'busy'), false);
+  assert.equal(accepts('rejected', 'locked'), false);
+});
+
+test('laptop messages carry the time left only for a countdown', () => {
+  const accepts = (state, millisecondsLeft) =>
+    laptopMessageSchema.safeParse({
+      type: 'state',
+      requestId: fixture.requests[0].request.requestId,
+      state,
+      testMode: true,
+      millisecondsLeft,
+    }).success;
+  assert.equal(accepts('countdown', undefined), true);
+  assert.equal(accepts('countdown', 0), true);
+  assert.equal(accepts('countdown', 60_000), true);
+  assert.equal(accepts('cancelled', 60_000), false);
+  for (const wrong of [-1, 1.5, '60000', null, 90_001])
+    assert.equal(accepts('countdown', wrong), false, String(wrong));
+});

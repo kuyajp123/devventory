@@ -63,6 +63,8 @@ pub(crate) struct CountdownView {
     pub(crate) phone_name: String,
     pub(crate) mode: Mode,
     pub(crate) state: ReportState,
+    /// Why Windows refused, if it did.
+    pub(crate) refusal: Option<String>,
     /// Milliseconds since 1970, for the page's own clock.
     pub(crate) ends_at: i64,
     pub(crate) test_mode: bool,

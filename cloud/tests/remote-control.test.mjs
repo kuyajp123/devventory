@@ -88,8 +88,12 @@ test('pairs a phone, delivers its request, and reports each step', async (t) => 
   );
   assert.deepEqual(delivered.request, request);
 
-  for (const state of ['countdown', 'shutting_down', 'blocked']) {
-    socket.send(report(request.requestId, state));
+  for (const [state, extra] of [
+    ['countdown', {}],
+    ['shutting_down', {}],
+    ['blocked', { reason: 'locked' }],
+  ]) {
+    socket.send(report(request.requestId, state, extra));
     await until(() =>
       socket.messages.some(
         (message) => message.type === 'ack' && message.state === state,
@@ -101,6 +105,7 @@ test('pairs a phone, delivers its request, and reports each step', async (t) => 
       `/v1/remote/requests/${request.requestId}`,
     );
     assert.equal(read.state, state);
+    assert.equal(read.reason, extra.reason ?? null);
     assert.equal(read.testMode, true);
   }
   const forced = shutdown(alice, phoneId, { mode: 'force' });
@@ -472,6 +477,137 @@ test('shows when the laptop drops off and when a step goes quiet', async (t) => 
     body: shutdown(alice, phoneId, { issuedAt: now() + 91 }),
   });
   assert.deepEqual([next.status, next.active], [200, true]);
+});
+
+// A shutdown request whose phone and laptop are ready, and what each can do.
+async function requested(t, { connected = true } = {}) {
+  const remote = await startRemote(t);
+  const alice = await remote.laptop('alice');
+  const phoneId = await pair(remote, alice);
+  const connect = () => remote.connect('alice', alice.device);
+  const socket = connected ? await connect() : undefined;
+  const request = shutdown(alice, phoneId);
+  const path = `/v1/remote/requests/${request.requestId}`;
+  const created = await remote.send('alice', 'POST', '/v1/remote/requests', {
+    body: request,
+  });
+  return {
+    remote,
+    socket,
+    connect,
+    created,
+    path,
+    id: request.requestId,
+    read: () => remote.send('alice', 'GET', path),
+    cancel: () => remote.send('alice', 'POST', `${path}/cancel`, { body: {} }),
+    again: () =>
+      remote.send('alice', 'POST', '/v1/remote/requests', {
+        body: shutdown(alice, phoneId),
+      }),
+    // Waits until the server has answered the report.
+    async report(state, extra, from = socket) {
+      from.send(report(request.requestId, state, extra));
+      await until(() =>
+        from.messages.some(
+          (message) => message.type === 'ack' && message.state === state,
+        ),
+      );
+    },
+  };
+}
+const cancels = async (connection) =>
+  (await settled(connection)).filter(({ type }) => type === 'cancel');
+
+test('a phone sees the time left and can cancel the countdown', async (t) => {
+  const { id, socket, created, read, cancel, report } = await requested(t);
+  assert.deepEqual(
+    [created.canCancel, created.millisecondsLeft],
+    [false, null],
+  );
+  await report('countdown', { millisecondsLeft: 42_000 });
+  const counting = await read();
+  assert.equal(counting.canCancel, true);
+  assert.ok(
+    counting.millisecondsLeft > 30_000 && counting.millisecondsLeft <= 42_000,
+    String(counting.millisecondsLeft),
+  );
+
+  // Only the laptop can say that it stopped.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const asked = await cancel();
+    assert.deepEqual([asked.status, asked.state], [200, 'countdown']);
+  }
+  assert.deepEqual((await cancels(socket))[0], {
+    type: 'cancel',
+    requestId: id,
+  });
+  await report('cancelled');
+  const { state, active, canCancel, millisecondsLeft } = await read();
+  assert.deepEqual(
+    [state, active, canCancel, millisecondsLeft],
+    ['cancelled', false, false, null],
+  );
+});
+
+test('a request the laptop never got is cancelled at once', async (t) => {
+  const { created, connect, cancel, again } = await requested(t, {
+    connected: false,
+  });
+  assert.equal(created.canCancel, true);
+  const cancelled = await cancel();
+  assert.deepEqual(
+    [cancelled.state, cancelled.active, cancelled.canCancel],
+    ['cancelled', false, false],
+  );
+  assert.equal((await cancel()).state, 'cancelled');
+  assert.deepEqual(await settled(await connect()), []);
+  assert.equal((await again()).status, 200);
+});
+
+test('a cancel is kept until the laptop can act on it', async (t) => {
+  const { id, socket, connect, cancel, report } = await requested(t);
+  // The laptop has the request, but has not said that it is counting.
+  assert.equal((await cancel()).state, 'waiting');
+  assert.deepEqual(await cancels(socket), []);
+  await report('countdown', { millisecondsLeft: 60_000 });
+  const expected = [{ type: 'cancel', requestId: id }];
+  assert.deepEqual(await cancels(socket), expected);
+
+  socket.drop();
+  const back = await connect();
+  assert.deepEqual(await settled(back), expected);
+  await report('cancelled', {}, back);
+  assert.deepEqual(await settled(await connect()), []);
+});
+
+test('a laptop that cannot be cancelled is never asked', async (t) => {
+  const { socket, read, cancel, report } = await requested(t);
+  await report('countdown');
+  const counting = await read();
+  assert.deepEqual(
+    [counting.canCancel, counting.millisecondsLeft],
+    [false, null],
+  );
+  assert.equal((await cancel()).state, 'countdown');
+  assert.deepEqual(await cancels(socket), []);
+});
+
+test('cancelling too late changes nothing', async (t) => {
+  const { remote, path, socket, cancel, report } = await requested(t);
+  await report('countdown', { millisecondsLeft: 0 });
+  await report('shutting_down');
+  const late = await cancel();
+  assert.deepEqual(
+    [late.status, late.state, late.canCancel],
+    [200, 'shutting_down', false],
+  );
+  assert.deepEqual(await cancels(socket), []);
+
+  await remote.laptop('bob');
+  const other = await remote.send('bob', 'POST', `${path}/cancel`, {
+    body: {},
+  });
+  assert.deepEqual([other.status, other.code], [404, 'REQUEST_NOT_FOUND']);
 });
 
 test('deletes finished requests and old pairings after a day', async (t) => {

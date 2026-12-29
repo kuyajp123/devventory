@@ -14,7 +14,7 @@ const modeMessages = {
     'Windows will ask apps to close. An app with unsaved work can stop it.',
   force: 'Apps will be closed at once. Unsaved work will be lost.',
 };
-function describeEnd({ state, testMode }: ShutdownCountdown): {
+function describeEnd({ state, testMode, refusal }: ShutdownCountdown): {
   title: string;
   text: string;
 } {
@@ -23,7 +23,9 @@ function describeEnd({ state, testMode }: ShutdownCountdown): {
   if (state === 'blocked')
     return {
       title: 'Shutdown blocked',
-      text: 'This computer is still on. An app may have unsaved work.',
+      text: refusal
+        ? `Windows did not shut down: ${refusal}.`
+        : 'This computer is still on. An app may have unsaved work.',
     };
   return testMode
     ? {

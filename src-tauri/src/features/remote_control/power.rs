@@ -1,8 +1,8 @@
 use super::protocol::Mode;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_SHUTDOWN_IN_PROGRESS, ERROR_SHUTDOWN_USERS_LOGGED_ON,
-    ERROR_SUCCESS, LUID,
+    CloseHandle, GetLastError, ERROR_MACHINE_LOCKED, ERROR_SHUTDOWN_IN_PROGRESS,
+    ERROR_SHUTDOWN_USERS_LOGGED_ON, ERROR_SUCCESS, LUID,
 };
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED,
@@ -22,9 +22,17 @@ const CLOSE_LAST: u32 = 0x100;
 /// Windows did not accept the shutdown. Holds its error number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Refused(pub(crate) u32);
+impl Refused {
+    /// Windows shuts down a locked computer only by force. Devventory never
+    /// does that on its own, because it could lose unsaved work.
+    pub(crate) fn is_locked(self) -> bool {
+        self.0 == ERROR_MACHINE_LOCKED
+    }
+}
 impl std::fmt::Display for Refused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
+            ERROR_MACHINE_LOCKED => formatter.write_str("this computer is locked"),
             ERROR_SHUTDOWN_USERS_LOGGED_ON => formatter.write_str("another user is signed in"),
             ERROR_SHUTDOWN_IN_PROGRESS => {
                 formatter.write_str("an earlier shutdown is still waiting")
@@ -99,7 +107,7 @@ pub(super) fn prepare() -> Result<(), Refused> {
         Err(Refused(error))
     }
 }
-/// The only code that shuts down the laptop.
+/// The only code that shuts down the computer.
 #[cfg(not(test))]
 fn initiate(flags: u32) -> Result<(), Refused> {
     use windows_sys::Win32::System::Shutdown::{

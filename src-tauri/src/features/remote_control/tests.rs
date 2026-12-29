@@ -185,6 +185,7 @@ fn reports_match_the_worker_contract() {
         state: ReportState::ShuttingDown,
         test_mode: true,
         reason: None,
+        milliseconds_left: None,
     };
     assert_eq!(
         serde_json::to_value(&report).unwrap(),
@@ -195,6 +196,11 @@ fn reports_match_the_worker_contract() {
     assert_eq!(
         serde_json::to_value(&report).unwrap()["reason"],
         "already_used"
+    );
+    report.milliseconds_left = Some(42_000);
+    assert_eq!(
+        serde_json::to_value(&report).unwrap()["millisecondsLeft"],
+        42_000
     );
 }
 
@@ -310,6 +316,7 @@ fn explains_why_windows_refused() {
         Refused(1115).to_string(),
         "an earlier shutdown is still waiting"
     );
+    assert_eq!(Refused(1271).to_string(), "this computer is locked");
     assert_eq!(Refused(5).to_string(), "Windows error 5");
 }
 

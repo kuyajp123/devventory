@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const REQUEST_LIFETIME_SECONDS = 120;
 export const PAIRING_LIFETIME_SECONDS = 300;
 export const CLOCK_SKEW_SECONDS = 30;
+// How long a countdown may run before its laptop counts as silent.
+export const COUNTDOWN_LIMIT_SECONDS = 90;
 
 // Signed values must have one spelling, so the laptop rebuilds identical text.
 const id = z.uuid().lowercase();
@@ -58,10 +60,26 @@ export const laptopMessageSchema = z
         'clock_skew',
         'busy',
         'disabled',
+        // Windows refuses a normal shutdown of a locked laptop.
+        'locked',
       ])
       .optional(),
+    // Not a time, because the laptop's clock may be wrong. Sending it also
+    // means that this laptop understands `cancel`.
+    millisecondsLeft: z
+      .int()
+      .min(0)
+      .max(COUNTDOWN_LIMIT_SECONDS * 1000)
+      .optional(),
   })
-  .refine((message) => !message.reason || message.state === 'rejected');
+  .refine(
+    ({ reason, state }) =>
+      !reason || state === (reason === 'locked' ? 'blocked' : 'rejected'),
+  )
+  .refine(
+    (message) =>
+      message.millisecondsLeft === undefined || message.state === 'countdown',
+  );
 
 export type PhoneKey = z.infer<typeof phoneKeySchema>;
 export type ShutdownRequest = z.infer<typeof shutdownRequestSchema>;

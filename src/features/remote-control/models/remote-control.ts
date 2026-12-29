@@ -45,6 +45,7 @@ export const shutdownCountdownSchema = z.strictObject({
   phoneName: z.string(),
   mode: z.enum(['normal', 'force']),
   state: z.enum(['countdown', 'cancelled', 'shutting_down', 'blocked']),
+  refusal: z.string().nullable(),
   endsAt: z.number().int(),
   testMode: z.boolean(),
 });

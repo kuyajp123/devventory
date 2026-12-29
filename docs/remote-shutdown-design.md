@@ -1,6 +1,6 @@
 # Remote shutdown design
 
-**Status:** Accepted. The Worker, desktop, and phone parts are built. The Worker is deployed, and a real phone and laptop passed the joint test in test mode on 2026-12-28. The first real shutdown, a normal request, worked on 2026-12-29. The questions under "The final test must answer" are still open.
+**Status:** Accepted. The Worker, desktop, and phone parts are built. The Worker is deployed, and a real phone and laptop passed the joint test in test mode on 2026-12-28. The first real shutdown, a normal request, worked on 2026-12-29. A forced request also worked that day while the laptop was locked, and a normal one did not. The owner ended the final test that day and accepted the questions that are still open under "The final test".
 
 **Date:** 2026-12-28
 
@@ -16,7 +16,7 @@ The laptop must be awake, online, signed in to Windows, and running Devventory (
 - Shutdown is the only action. The laptop never accepts free-form commands.
 - The laptop makes only outgoing connections. It keeps one WebSocket open to Cloudflare, so requests arrive almost instantly.
 - Every request needs a fingerprint or the phone's screen lock.
-- The laptop shows a 60-second countdown with **Cancel**.
+- The laptop shows a 60-second countdown with **Cancel**. The phone shows the time left and can cancel too.
 - A request works once and expires 2 minutes after it was made.
 - Unsaved work stops a normal shutdown. **Force shut down** is a separate request with its own warning and fingerprint check.
 - Phones are paired by QR code and can be removed on the laptop.
@@ -32,6 +32,12 @@ The laptop must be awake, online, signed in to Windows, and running Devventory (
 
 The phone shows each state: `waiting`, `countdown`, `cancelled`, `shutting_down`, `blocked`, `expired`, or `rejected`. `shutting_down` means the laptop asked Windows. The laptop cannot confirm it is off, so the phone says "Your computer has disconnected" once the connection closes.
 
+**Time left:** the laptop sends how many milliseconds are left, not a time, so a wrong clock on either side does not matter.
+
+**Cancelling from the phone** needs no signature or fingerprint, because it can only keep the laptop on. The Worker passes it to the laptop, and sends it again if the laptop reconnects during the countdown. Only the laptop's own report makes the phone say "Shutdown cancelled". The one exception is a request that never reached the laptop, which the Worker cancels itself.
+
+**Closing the phone app** does not stop the shutdown. The phone saves the request, without its signature, and opens on its countdown if the app is started again within about 5 minutes.
+
 ## Unsaved work
 
 Devventory does not look inside other apps and cannot tell what is unsaved. **Windows asks every open app whether it can close**, and an app with unsaved work can object.
@@ -44,9 +50,11 @@ Devventory does not look inside other apps and cannot tell what is unsaved. **Wi
 
 Windows does not cancel the shutdown when an app objects. It [stays in progress until someone at the laptop responds](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownexa), and some apps may already have closed. [Console apps and apps without a visible window cannot object](https://learn.microsoft.com/en-us/windows/win32/shutdown/shutdown-changes-for-windows-vista).
 
-If Devventory is still running 30 seconds after asking Windows to shut down, it reports `blocked`. The phone then says "Your computer is still on. An app may have unsaved work" and offers **Force shut down**. Devventory asks Windows to close it after other apps so it can report this, which the final test must prove.
+If Devventory is still running 30 seconds after asking Windows to shut down, it reports `blocked`. The phone then says "Your computer is still on. An app may have unsaved work" and offers **Force shut down**. Devventory asks Windows to close it after other apps so it can report this. That is not proven for the installed app (see "The final test").
 
-Windows can also refuse, for example a normal request while another Windows user is signed in. The laptop then reports `shutting_down` and `blocked` at once, and its log says why.
+Windows can also refuse, for example a normal request while another Windows user is signed in. The laptop then reports `shutting_down` and `blocked` at once, and its log and countdown window say why.
+
+**A locked laptop:** Windows refuses a normal request (error 1271). Asking with `ExitWindowsEx` without a force flag was tried on 2026-12-29, and the laptop stayed on. So the laptop reports `blocked` with the reason `locked`, and the phone says that the laptop is locked, cannot check for unsaved work, and that **Force shut down** may lose it. Devventory never forces on its own.
 
 ## Pairing
 
@@ -183,7 +191,7 @@ Cloud Sync shares the Worker limit. Its D1 writes are a separate and more urgent
 - Automated tests use a pretend Windows. The one call that shuts down the laptop, in `power.rs`, is left out of test builds.
 - The final test runs in a development build, so the feature is proven before any installed app can use it.
 
-Test mode cannot show how Windows itself behaves, so the questions under "The final test must answer" stay open until then.
+Test mode cannot show how Windows itself behaves, so only the final test could answer the questions under "The final test".
 
 ## Build order
 
@@ -194,16 +202,18 @@ Test mode cannot show how Windows itself behaves, so the questions under "The fi
 5. **Final test.** The real shutdown is a small, separate change. Only the owner turns it on and runs it, with all work saved.
 6. **Release**, with the owner's approval. The phone app also has to show remote shutdown outside its development version, and drop its text about testing.
 
-The feature is not released before the final test passes.
+The owner decided on 2026-12-29 to release the desktop part with the results below.
 
-### The final test must answer
+### The final test
 
-- Does shutdown work, normally and forced, while the laptop is locked?
-- What do an unsaved Notepad, Word, VS Code, and browser form each do?
-- Can Devventory stay open last and report `blocked`?
-- How long does Windows wait for a blocked app before giving up?
-- Does Devventory's own window still work after a blocked shutdown?
-- Does a forced request work while a normal one is waiting?
+Done on 2026-12-29 with a development build.
+
+- Does shutdown work, normally and forced, while the laptop is locked? **Answered on 2026-12-29:** only forced.
+- What does unsaved work do? **Paint:** Windows showed "This app is preventing shutdown", and the laptop stayed on. Notepad, Word, VS Code, and a browser form were not tried.
+- Can Devventory stay open last and report `blocked`? **Not proven.** In the Paint test it was closed first, so the phone said "Your computer has disconnected" although the laptop was on. The development build runs inside a terminal, which closes with the other apps. The installed app has no terminal, but was not tested.
+- How long does Windows wait for a blocked app before giving up? Not measured. It was still waiting after a minute.
+- Does Devventory's own window still work after a blocked shutdown? Not tested.
+- Does a forced request work while a normal one is waiting? Not tested.
 
 If Devventory cannot report `blocked`, the phone will instead say that the laptop did not confirm it shut down.
 
@@ -214,7 +224,7 @@ If Devventory cannot report `blocked`, the phone will instead say that the lapto
 - Changed, expired, repeated, wrong-laptop, unknown-phone, and removed-phone requests are all rejected.
 - A swapped public key or wrong pairing proof is rejected.
 - Restarting during a countdown never causes a second shutdown.
-- Cancel, sign-out, or turning the feature off during the countdown stops the shutdown.
+- Cancel on either side, sign-out, or turning the feature off during the countdown stops the shutdown.
 - One account can never see or affect another account's laptop.
 - A request sent while the laptop is offline is delivered if it reconnects in time, and expires otherwise.
 - Expired sign-ins, replaced laptops, and old connections receive nothing.
@@ -222,4 +232,4 @@ If Devventory cannot report `blocked`, the phone will instead say that the lapto
 
 ## Not included
 
-Restart, sleep, lock, wake, scheduled shutdown, running commands, several laptops per account, and cancelling from the phone.
+Restart, sleep, lock, wake, scheduled shutdown, running commands, and several laptops per account.

@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use std::io::BufRead;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -139,7 +139,8 @@ impl Screen for TestScreen {
 #[derive(Default)]
 struct PretendWindows {
     asked: Mutex<Vec<Mode>>,
-    refuses: AtomicBool,
+    /// The error number to refuse with. Zero accepts.
+    refuses: AtomicU32,
 }
 impl PretendWindows {
     fn asked(&self) -> Vec<Mode> {
@@ -149,10 +150,10 @@ impl PretendWindows {
 impl Power for PretendWindows {
     fn shut_down(&self, mode: Mode) -> Result<(), Refused> {
         self.asked.lock().unwrap().push(mode);
-        if self.refuses.load(Ordering::SeqCst) {
-            return Err(Refused(1191));
+        match self.refuses.load(Ordering::SeqCst) {
+            0 => Ok(()),
+            error => Err(Refused(error)),
         }
-        Ok(())
     }
 }
 struct Laptop {
@@ -345,6 +346,10 @@ impl Phone {
         assert_eq!(created["state"], "waiting", "{created}");
         request["requestId"].as_str().unwrap().into()
     }
+    async fn cancel(&self, id: &str) {
+        let path = format!("/v1/remote/requests/{id}/cancel");
+        self.post(&path, &json!({})).await;
+    }
     async fn sees(&self, id: &str, state: &str) -> Value {
         let path = format!("/v1/remote/requests/{id}");
         until(state, || async { self.get(&path).await["state"] == state }).await;
@@ -404,6 +409,8 @@ async fn asks_windows_to_shut_down_once_test_mode_is_off() {
     // Still running after a while means that something blocked it.
     assert_eq!(phone.sees(&id, "blocked").await["testMode"], false);
     assert_eq!(laptop.windows.asked(), [Mode::Normal]);
+    let view = serde_json::to_value(laptop.service.countdown()).unwrap();
+    assert_eq!(view["refusal"], Value::Null);
 
     let forced = phone.send("force").await;
     phone.sees(&forced, "blocked").await;
@@ -470,12 +477,23 @@ async fn says_at_once_when_windows_refuses_to_shut_down() {
     .await;
     let phone = laptop.paired().await;
     laptop.service.set_test_mode(false).await.unwrap();
-    laptop.windows.refuses.store(true, Ordering::SeqCst);
+    laptop.windows.refuses.store(1191, Ordering::SeqCst);
     let id = phone.send("normal").await;
-    phone.sees(&id, "blocked").await;
+    assert_eq!(phone.sees(&id, "blocked").await["reason"], Value::Null);
     let log = laptop.log().await;
     assert!(log.contains("another user is signed in"), "{log}");
     assert!(!log.contains("unsaved work"), "{log}");
+    let view = serde_json::to_value(laptop.service.countdown()).unwrap();
+    assert_eq!(view["refusal"], "another user is signed in");
+
+    // The user can do something about a lock, so the phone says it. Devventory
+    // never forces on its own, because that could lose unsaved work.
+    laptop.windows.refuses.store(1271, Ordering::SeqCst);
+    let locked = phone.send("normal").await;
+    assert_eq!(phone.sees(&locked, "blocked").await["reason"], "locked");
+    assert_eq!(laptop.windows.asked(), [Mode::Normal, Mode::Normal]);
+    let log = laptop.log().await;
+    assert!(log.contains("this computer is locked"), "{log}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -542,6 +560,77 @@ async fn cancel_stops_the_countdown_and_tells_the_phone() {
     phone.sees(&id, "cancelled").await;
     let next = phone.send("normal").await;
     phone.sees(&next, "countdown").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_sees_the_time_left_and_can_cancel_a_real_shutdown() {
+    let countdown = Duration::from_secs(3);
+    let laptop = Laptop::new("remote-cancel", Timings { countdown, ..QUICK }).await;
+    let phone = laptop.paired().await;
+    laptop.service.set_test_mode(false).await.unwrap();
+    let id = phone.send("force").await;
+    let counting = phone.sees(&id, "countdown").await;
+    assert_eq!(counting["canCancel"], true);
+    let left = counting["millisecondsLeft"].as_i64().unwrap();
+    assert!((1..=3000).contains(&left), "{left}");
+
+    phone.cancel(&Uuid::new_v4().to_string()).await;
+    laptop.service.cancel_from_phone(Uuid::new_v4());
+    assert_eq!(phone.sees(&id, "countdown").await["active"], true);
+
+    phone.cancel(&id).await;
+    phone.sees(&id, "cancelled").await;
+    let log = laptop.log().await;
+    assert!(
+        log.contains("Shutdown cancelled: cancelled from a phone"),
+        "{log}"
+    );
+    let view = serde_json::to_value(laptop.service.countdown()).unwrap();
+    assert_eq!(view["state"], "cancelled");
+    tokio::time::sleep(countdown + Duration::from_millis(500)).await;
+    assert_eq!(laptop.windows.asked(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_arrives_even_if_the_connection_was_lost() {
+    let network = Network::new().await;
+    let uid = format!("lost-{}", Uuid::new_v4().simple());
+    let laptop = Laptop::on(&network.url, uid, SLOW, false).await;
+    let phone = laptop.paired().await;
+    let id = phone.send("normal").await;
+    phone.sees(&id, "countdown").await;
+    network.silence();
+    phone.cancel(&id).await;
+    phone.sees(&id, "cancelled").await;
+}
+
+/// The report can wait for a connection while the countdown goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_countdown_report_has_the_time_left_when_it_is_sent() {
+    let laptop = Laptop::new("late", SLOW).await;
+    let phone = laptop.paired().await;
+    let session = laptop.cloud.device_session().await.unwrap();
+    // It has no connection, so its report stays unsent.
+    let offline = RemoteControlService::with_timings(
+        laptop.pool.clone(),
+        laptop.cloud.clone(),
+        laptop.authentication.clone(),
+        RuntimeProfile::Development,
+        SLOW,
+    );
+    offline.show_on(laptop.screen.clone());
+    let request = parsed(&phone.sign("normal"));
+    offline.receive_request(request, &session).await;
+    let left = || offline.reports()[0].milliseconds_left.unwrap();
+    let first = left();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let second = left();
+    assert!(first <= 30_000 && second <= first - 300, "{first} {second}");
+
+    offline.cancel_from_phone(offline.reports()[0].request_id);
+    let last = offline.reports().pop().unwrap();
+    assert_eq!(last.state, ReportState::Cancelled);
+    assert_eq!(last.milliseconds_left, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

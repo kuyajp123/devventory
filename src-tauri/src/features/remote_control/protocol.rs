@@ -60,6 +60,8 @@ pub(crate) enum Reason {
     ClockSkew,
     Busy,
     Disabled,
+    /// Comes with `Blocked`. The others come with `Rejected`.
+    Locked,
 }
 impl Reason {
     pub(crate) fn explanation(self) -> &'static str {
@@ -70,6 +72,7 @@ impl Reason {
             Self::ClockSkew => "the phone's clock is wrong",
             Self::Busy => "another shutdown is in progress",
             Self::Disabled => "remote shutdown is turned off",
+            Self::Locked => "this computer is locked",
         }
     }
 }
@@ -81,6 +84,9 @@ pub(crate) struct Report {
     pub(crate) test_mode: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reason: Option<Reason>,
+    /// Set just before sending a countdown, so a delay does not make it wrong.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) milliseconds_left: Option<i64>,
 }
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -92,6 +98,11 @@ pub(crate) enum ServerMessage {
     },
     Request {
         request: ShutdownRequest,
+    },
+    /// Not signed, because it can only keep this computer on.
+    #[serde(rename_all = "camelCase")]
+    Cancel {
+        request_id: Uuid,
     },
     // Reports are answered in order, so only the fact of an answer matters.
     Ack {},

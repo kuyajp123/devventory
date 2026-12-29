@@ -90,6 +90,8 @@ struct Countdown {
     /// Fixed when it starts, because its window tells the user.
     test_mode: bool,
     state: ReportState,
+    /// Why Windows refused, if it did.
+    refusal: Option<String>,
     ends_at: i64,
     /// Whether it still keeps other requests out.
     active: bool,
@@ -408,12 +410,19 @@ impl RemoteControlService {
                 phone_name: countdown.phone_name.clone(),
                 mode: countdown.mode,
                 state: countdown.state,
+                refusal: countdown.refusal.clone(),
                 ends_at: countdown.ends_at,
                 test_mode: countdown.test_mode,
             })
     }
     pub(crate) fn cancel_countdown(&self) {
         self.cancel_if("cancelled on this computer", |_| true);
+    }
+
+    pub(super) fn cancel_from_phone(&self, request_id: Uuid) {
+        self.cancel_if("cancelled from a phone", |countdown| {
+            countdown.request_id == request_id
+        });
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -491,14 +500,31 @@ impl RemoteControlService {
                 state,
                 test_mode,
                 reason,
+                milliseconds_left: None,
             });
         }
         self.inner.wake.notify_one();
         self.changed();
     }
-    #[cfg(test)]
+    fn countdown_milliseconds(&self) -> i64 {
+        i64::try_from(self.inner.timings.countdown.as_millis()).unwrap_or(0)
+    }
+    /// The unanswered reports as they should be sent now, oldest first.
     pub(super) fn reports(&self) -> Vec<Report> {
-        self.state().reports.iter().cloned().collect()
+        let state = self.state();
+        let now = Utc::now().timestamp_millis();
+        let mut reports: Vec<Report> = state.reports.iter().cloned().collect();
+        if let Some(countdown) = &state.countdown {
+            for report in &mut reports {
+                if report.state == ReportState::Countdown
+                    && report.request_id == countdown.request_id
+                {
+                    let left = countdown.ends_at - now;
+                    report.milliseconds_left = Some(left.clamp(0, self.countdown_milliseconds()));
+                }
+            }
+        }
+        reports
     }
     #[cfg(test)]
     pub(super) fn pairing_text(&self) -> String {
@@ -624,7 +650,6 @@ impl RemoteControlService {
                 .as_ref()
                 .is_some_and(|countdown| countdown.active);
             if !busy {
-                let length = i64::try_from(self.inner.timings.countdown.as_millis()).unwrap_or(0);
                 state.countdown = Some(Countdown {
                     request_id: id,
                     phone_id: request.phone_id,
@@ -632,7 +657,8 @@ impl RemoteControlService {
                     mode: request.mode,
                     test_mode,
                     state: ReportState::Countdown,
-                    ends_at: Utc::now().timestamp_millis() + length,
+                    refusal: None,
+                    ends_at: Utc::now().timestamp_millis() + self.countdown_milliseconds(),
                     active: true,
                 });
             }
@@ -699,12 +725,12 @@ impl RemoteControlService {
             countdown.active = !countdown.test_mode || test_block;
             (countdown.mode, countdown.test_mode, test_block)
         };
-        let accepted = if test_mode {
+        let answer = if test_mode {
             self.log_as(
                 true,
                 "Countdown finished. Windows would shut down now. Nothing was shut down.".into(),
             );
-            true
+            Ok(())
         } else {
             self.shut_down(mode).await
         };
@@ -712,7 +738,7 @@ impl RemoteControlService {
         if test_mode && !test_block {
             return;
         }
-        if accepted {
+        if answer.is_ok() {
             tokio::time::sleep(timings.blocked_after).await;
             self.log_as(
                 test_mode,
@@ -727,21 +753,33 @@ impl RemoteControlService {
             countdown.state = ReportState::Blocked;
             countdown.active = false;
         }
-        self.report(id, ReportState::Blocked, None);
+        self.report(id, ReportState::Blocked, answer.err().flatten());
     }
-    /// Returns whether Windows accepted. It closes apps after answering.
-    async fn shut_down(&self, mode: Mode) -> bool {
+    /// Returns whether Windows accepted, or a reason that the phone can explain.
+    /// Windows closes apps after answering.
+    async fn shut_down(&self, mode: Mode) -> Result<(), Option<Reason>> {
         let Some(power) = self.inner.power.get().cloned() else {
-            return false;
+            return Err(None);
         };
         let answer = tauri::async_runtime::spawn_blocking(move || power.shut_down(mode)).await;
-        let (accepted, message) = match answer {
-            Ok(Ok(())) => (true, "Countdown finished. Windows is shutting down".into()),
-            Ok(Err(refused)) => (false, format!("Windows did not shut down: {refused}")),
-            Err(_) => (false, "Windows could not be asked to shut down".into()),
+        let (result, message) = match answer {
+            Ok(Ok(())) => (
+                Ok(()),
+                "Countdown finished. Windows is shutting down".into(),
+            ),
+            Ok(Err(refused)) => {
+                if let Some(countdown) = self.state().countdown.as_mut() {
+                    countdown.refusal = Some(refused.to_string());
+                }
+                (
+                    Err(refused.is_locked().then_some(Reason::Locked)),
+                    format!("Windows did not shut down: {refused}"),
+                )
+            }
+            Err(_) => (Err(None), "Windows could not be asked to shut down".into()),
         };
         self.log_as(false, message);
-        accepted
+        result
     }
     fn is_counting(&self, id: Uuid) -> bool {
         self.state().countdown.as_ref().is_some_and(|countdown| {
@@ -904,12 +942,11 @@ impl RemoteControlService {
             .unwrap_or_else(Ended::Failed);
         if matches!(ended, Ended::Changed) {
             // Last words, such as a cancelled countdown, before closing.
-            let unsent: Vec<Report> = {
-                let state = self.state();
-                let sent = usize::from(awaiting_answer);
-                state.reports.iter().skip(sent).cloned().collect()
-            };
-            for report in unsent {
+            for report in self
+                .reports()
+                .into_iter()
+                .skip(usize::from(awaiting_answer))
+            {
                 let _ = send(&mut socket, &report).await;
             }
         }
@@ -930,7 +967,7 @@ impl RemoteControlService {
         let mut was_pairing = self.is_pairing();
         loop {
             if !*awaiting_answer {
-                let next = self.state().reports.front().cloned();
+                let next = self.reports().into_iter().next();
                 if let Some(report) = next {
                     send(socket, &report).await?;
                     *awaiting_answer = true;
@@ -944,6 +981,9 @@ impl RemoteControlService {
                         }
                         Ok(ServerMessage::Pairing { pairing_id, phone }) => {
                             self.receive_phone(pairing_id, phone, session).await;
+                        }
+                        Ok(ServerMessage::Cancel { request_id }) => {
+                            self.cancel_from_phone(request_id);
                         }
                         Ok(ServerMessage::Ack {} | ServerMessage::Error {}) => {
                             if std::mem::take(awaiting_answer) {

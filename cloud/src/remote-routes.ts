@@ -83,6 +83,13 @@ const routes: Route[] = [
     role: 'phone',
     command: async (requestId) => ({ type: 'readRequest', requestId }),
   },
+  {
+    method: 'POST',
+    path: /^\/v1\/remote\/requests\/([a-f0-9-]{36})\/cancel$/,
+    role: 'phone',
+    // Not signed, because it can only keep the laptop on.
+    command: async (requestId) => ({ type: 'cancelRequest', requestId }),
+  },
 ];
 
 export async function handleRemoteRequest(
