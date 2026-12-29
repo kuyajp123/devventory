@@ -31,6 +31,7 @@ test('verifies Firebase identity without returning the credential', async () => 
   assert.deepEqual(await verifyFirebaseToken(token(), project, resolve), {
     uid: 'alice',
     email: 'alice@example.com',
+    expiresAt: now + 3600,
   });
 });
 for (const [name, patch, header] of [

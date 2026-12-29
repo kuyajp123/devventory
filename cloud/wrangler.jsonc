@@ -18,6 +18,10 @@
       "migrations_dir": "migrations",
     },
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "REMOTE_CONTROL", "class_name": "RemoteControl" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RemoteControl"] }],
   "ratelimits": [
     {
       "name": "SYNC_RATE_LIMITER",

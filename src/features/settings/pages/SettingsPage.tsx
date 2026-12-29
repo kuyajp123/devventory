@@ -4,12 +4,18 @@ import {
   IconInfoCircle,
   IconSettings,
   IconCloud,
+  IconPower,
 } from '@tabler/icons-react';
 import { NavLink, Outlet } from 'react-router';
 import { ICON_SIZE, ICON_STROKE } from '@/shared/constants/icon.constants';
 
 const settingsSections = [
   { icon: IconCloud, label: 'Cloud Sync', to: '/settings/cloud-sync' },
+  {
+    icon: IconPower,
+    label: 'Remote Shutdown',
+    to: '/settings/remote-shutdown',
+  },
   {
     icon: IconBell,
     label: 'Notifications',

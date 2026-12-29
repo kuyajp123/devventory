@@ -32,6 +32,12 @@ enum CommandErrorCode {
     OperationUnavailable,
     PathOutsideRoot,
     ProjectRootConflict,
+    RemoteControlDisabled,
+    RemoteControlSetupRequired,
+    RemoteControlNotDeployed,
+    RemoteControlOffline,
+    RemoteControlPairingEnded,
+    RemoteControlPhoneLimit,
     RootNotDirectory,
     RootNotFound,
     StorageUnavailable,
@@ -197,6 +203,54 @@ impl CommandError {
         }
     }
 
+    pub(crate) fn remote_control_disabled() -> Self {
+        Self {
+            code: CommandErrorCode::RemoteControlDisabled,
+            message: "Turn on remote shutdown first.",
+            recoverable: true,
+        }
+    }
+
+    pub(crate) fn remote_control_setup_required() -> Self {
+        Self {
+            code: CommandErrorCode::RemoteControlSetupRequired,
+            message: "Connect this computer to your account in Cloud Sync first.",
+            recoverable: true,
+        }
+    }
+
+    pub(crate) fn remote_control_not_deployed() -> Self {
+        Self {
+            code: CommandErrorCode::RemoteControlNotDeployed,
+            message: "The cloud server does not support remote shutdown yet.",
+            recoverable: true,
+        }
+    }
+
+    pub(crate) fn remote_control_offline() -> Self {
+        Self {
+            code: CommandErrorCode::RemoteControlOffline,
+            message: "The cloud server is unreachable. Check your connection and retry.",
+            recoverable: true,
+        }
+    }
+
+    pub(crate) fn remote_control_pairing_ended() -> Self {
+        Self {
+            code: CommandErrorCode::RemoteControlPairingEnded,
+            message: "That QR code is no longer valid. Show a new code.",
+            recoverable: true,
+        }
+    }
+
+    pub(crate) fn remote_control_phone_limit() -> Self {
+        Self {
+            code: CommandErrorCode::RemoteControlPhoneLimit,
+            message: "Too many phones are paired. Remove one first.",
+            recoverable: true,
+        }
+    }
+
     pub(crate) fn root_not_directory() -> Self {
         Self {
             code: CommandErrorCode::RootNotDirectory,
@@ -310,6 +364,12 @@ impl CommandError {
             CommandErrorCode::OperationUnavailable => "OPERATION_UNAVAILABLE",
             CommandErrorCode::PathOutsideRoot => "PATH_OUTSIDE_ROOT",
             CommandErrorCode::ProjectRootConflict => "PROJECT_ROOT_CONFLICT",
+            CommandErrorCode::RemoteControlDisabled => "REMOTE_CONTROL_DISABLED",
+            CommandErrorCode::RemoteControlSetupRequired => "REMOTE_CONTROL_SETUP_REQUIRED",
+            CommandErrorCode::RemoteControlNotDeployed => "REMOTE_CONTROL_NOT_DEPLOYED",
+            CommandErrorCode::RemoteControlOffline => "REMOTE_CONTROL_OFFLINE",
+            CommandErrorCode::RemoteControlPairingEnded => "REMOTE_CONTROL_PAIRING_ENDED",
+            CommandErrorCode::RemoteControlPhoneLimit => "REMOTE_CONTROL_PHONE_LIMIT",
             CommandErrorCode::RootNotDirectory => "ROOT_NOT_DIRECTORY",
             CommandErrorCode::RootNotFound => "ROOT_NOT_FOUND",
             CommandErrorCode::StorageUnavailable => "STORAGE_UNAVAILABLE",

@@ -5,6 +5,7 @@ import { AppProviders } from './app/providers/AppProviders';
 import App from './app/App';
 import { QuickAccessApp } from './features/quick-access';
 import { StandaloneMarkdownReaderApp } from './features/markdown-reader';
+import { ShutdownCountdownApp } from './features/remote-control';
 import { setupContextMenuPrevention } from './app/utils/context-menu';
 import './index.css';
 
@@ -29,6 +30,12 @@ async function bootstrap() {
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <StandaloneMarkdownReaderApp />
+      </StrictMode>,
+    );
+  } else if (windowLabel === 'remote-shutdown') {
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <ShutdownCountdownApp />
       </StrictMode>,
     );
   } else {

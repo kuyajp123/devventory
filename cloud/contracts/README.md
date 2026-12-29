@@ -43,3 +43,74 @@ their implementation phases.
 Keep breaking wire changes versioned. Additive changes require coordinated schema,
 fixture, and consumer updates; do not silently add private fields. Production
 acceptance and deployment are recorded separately from synthetic contract tests.
+
+# Remote control contract v1
+
+[`src/remote-contracts.ts`](../src/remote-contracts.ts) owns the remote shutdown
+messages and the exact text that is signed. The design and its reasons are in
+[`../../docs/remote-shutdown-design.md`](../../docs/remote-shutdown-design.md).
+
+[`fixtures/remote-v1.json`](fixtures/remote-v1.json) holds synthetic requests and
+pairings with `signedText`, `proofText`, and whether each is `valid`. The Worker,
+desktop, and phone must all agree with it. It proves signatures and proofs only.
+Expiry, clock, and repeated-request checks are tested in each part.
+
+**Encoding**
+
+- IDs are lowercase UUIDs. Times are Unix seconds.
+- `publicKey` is the 65-byte uncompressed P-256 point in unpadded base64url.
+- `signature` is an ASN.1 DER ECDSA signature with SHA-256 in unpadded base64url.
+- `proof` is a lowercase hex HMAC-SHA-256, keyed by the 32-byte QR secret.
+- Signed and proof texts are UTF-8 with one line feed between values.
+- The QR code holds `devventory-pair:1:<deviceId>:<pairingId>:<secret>`, with the
+  secret in unpadded base64url. The fixture has a synthetic `pairingCode`. The phone
+  must never send, log, or store the secret.
+
+**WebSocket messages**
+
+| Sent by | Message                                                                     |
+| ------- | --------------------------------------------------------------------------- |
+| Worker  | `{ type: "pairing", pairingId, phone }`                                     |
+| Worker  | `{ type: "request", request }`                                              |
+| Worker  | `{ type: "cancel", requestId }`                                             |
+| Worker  | `{ type: "ack", requestId, state }` or `{ type: "error", code }`            |
+| Laptop  | `{ type: "state", requestId, state, testMode, reason?, millisecondsLeft? }` |
+
+The same pairing or request can arrive again after reconnecting. Reports move only
+from `waiting` to `countdown`, `expired`, or `rejected`; from `countdown` to
+`cancelled` or `shutting_down`; and from `shutting_down` to `blocked`. A laptop
+sends `millisecondsLeft` only with `countdown`, and only if it understands `cancel`.
+The reason `locked` comes only with `blocked`, because Windows refuses a normal
+shutdown of a locked laptop. Every other reason comes only with `rejected`.
+Close code 4000 means a newer connection replaced this one, and 4001 means its
+sign-in expired.
+
+**Reading a request** returns `state`, `reason`, `testMode`, `expiresAt`,
+`laptopConnected`, `active`, `canCancel`, and `millisecondsLeft` (null unless a
+countdown is running and its laptop sent it). When `active` is false, stop checking. A
+`countdown` or `shutting_down` that is no longer active means the laptop stopped
+reporting. `laptopConnected` can stay true for a while after a laptop suddenly
+loses its network.
+
+**Cancelling:** `POST /v1/remote/requests/:id/cancel` from the phone, with an empty
+JSON body, answers like reading the request. It is not signed, because it can only
+keep the laptop on. Repeating it, or sending it too late, is harmless. Offer it only
+while `canCancel` is true. The state stays `countdown` until the laptop reports
+`cancelled`, except that a request the laptop never got is cancelled at once.
+
+| Error                                  | Meaning                                       |
+| -------------------------------------- | --------------------------------------------- |
+| `403 DEVICE_REQUIRED`                  | A laptop route without the current credential |
+| `403 DEVICE_REVOKED`                   | The laptop was replaced during the request    |
+| `403 PHONE_NOT_PAIRED`                 | Pair the phone again                          |
+| `404 PAIRING_NOT_FOUND`                | Unknown, or replaced by a newer QR code       |
+| `404 REQUEST_NOT_FOUND`                | Unknown, or deleted after a day               |
+| `409 LAPTOP_REQUIRED`                  | No laptop is registered to the account        |
+| `409 LAPTOP_REPLACED`                  | Signed for a different laptop                 |
+| `409 PAIRING_USED`, `PAIRING_CONFLICT` | The QR code was already used or answered      |
+| `409 PHONE_LIMIT`                      | Five phones are already paired                |
+| `409 REQUEST_ACTIVE`                   | Another request is in progress                |
+| `409 REQUEST_CONFLICT`                 | The request ID was reused with other contents |
+| `410 PAIRING_EXPIRED`                  | Show a new QR code                            |
+| `422 CLOCK_SKEW`                       | Check the phone's clock                       |
+| `426 WEBSOCKET_REQUIRED`               | The connect route needs a WebSocket upgrade   |

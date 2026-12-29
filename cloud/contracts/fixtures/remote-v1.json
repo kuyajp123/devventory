@@ -1,0 +1,235 @@
+{
+  "fixtureVersion": 1,
+  "description": "Synthetic examples. No value here belongs to a real phone or laptop.",
+  "publicKey": "BFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+  "pairingSecret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "pairingCode": "devventory-pair:1:22222222-2222-4222-8222-222222222222:55555555-5555-4555-8555-555555555555:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "requests": [
+    {
+      "name": "valid normal request",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444441-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n44444441-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": true
+    },
+    {
+      "name": "valid force request",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444442-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "force",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQC5V8Nxpmdl-a0d4G1n_SVYzrrXiE2eAFEvm5IfzBZ0cAIhANaBRweYQSM_T-Jev3YuiVwdufUJRUHYXmY9myaCHd8R"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nforce\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n44444442-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": true
+    },
+    {
+      "name": "normal changed to force",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444441-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "force",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nforce\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n44444441-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": false
+    },
+    {
+      "name": "sent to another laptop",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444441-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "99999999-9999-4999-8999-999999999999",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n11111111-1111-4111-8111-111111111111\n99999999-9999-4999-8999-999999999999\n33333333-3333-4333-8333-333333333333\n44444441-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": false
+    },
+    {
+      "name": "sent from another phone",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444441-4444-4444-8444-444444444444",
+        "phoneId": "99999999-9999-4999-8999-999999999999",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n99999999-9999-4999-8999-999999999999\n44444441-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": false
+    },
+    {
+      "name": "reused with a new request ID",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "99999999-9999-4999-8999-999999999999",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n99999999-9999-4999-8999-999999999999\n1798761600\n1798761720",
+      "valid": false
+    },
+    {
+      "name": "made to last longer by moving its times",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444441-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761660,
+        "expiresAt": 1798761780,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n44444441-4444-4444-8444-444444444444\n1798761660\n1798761780",
+      "valid": false
+    },
+    {
+      "name": "sent to another workspace",
+      "workspaceId": "99999999-9999-4999-8999-999999999999",
+      "request": {
+        "requestId": "44444441-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQD44BpKNfGOMVbHnG6BEh9NL37_FdX2-o_X-n73Qgm84gIhALa5HuLyh7oCW075A8MzkSWK-Z8uKgX-pcTCrbYJHijS"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n99999999-9999-4999-8999-999999999999\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n44444441-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": false
+    },
+    {
+      "name": "signed by an unpaired key",
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "request": {
+        "requestId": "44444443-4444-4444-8444-444444444444",
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "action": "shutdown",
+        "mode": "normal",
+        "issuedAt": 1798761600,
+        "expiresAt": 1798761720,
+        "signature": "MEYCIQDVTDzUlFJDUqEgonYzedibNvapQCPOQeXVuyfmw6s9ugIhAOXONUiwQ3hr8sVaM3J3GMTJ_VP8tYka7ADblv9sH5Y4"
+      },
+      "signedText": "devventory-remote-v1\nshutdown\nnormal\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n33333333-3333-4333-8333-333333333333\n44444443-4444-4444-8444-444444444444\n1798761600\n1798761720",
+      "valid": false
+    }
+  ],
+  "pairings": [
+    {
+      "name": "valid pairing",
+      "pairing": {
+        "workspaceId": "11111111-1111-4111-8111-111111111111",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "pairingId": "55555555-5555-4555-8555-555555555555"
+      },
+      "phone": {
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "phoneName": "Paul's phone",
+        "publicKey": "BFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+        "proof": "50025d367467b14f8c66b49134be483b31052f4f50bed000e6d13988d7a6defc"
+      },
+      "proofText": "devventory-pair-v1\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n55555555-5555-4555-8555-555555555555\n33333333-3333-4333-8333-333333333333\nPaul's phone\nBFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+      "valid": true
+    },
+    {
+      "name": "swapped public key",
+      "pairing": {
+        "workspaceId": "11111111-1111-4111-8111-111111111111",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "pairingId": "55555555-5555-4555-8555-555555555555"
+      },
+      "phone": {
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "phoneName": "Paul's phone",
+        "publicKey": "BOLTivcAqpoiTyfMVGP5a_wgzYzCNEBNh-4uJ4Gj1tvorRFgmi4hg6SOpYjCvSZgMvUw8FZAy_8E4Id8Hm8EDBY",
+        "proof": "50025d367467b14f8c66b49134be483b31052f4f50bed000e6d13988d7a6defc"
+      },
+      "proofText": "devventory-pair-v1\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n55555555-5555-4555-8555-555555555555\n33333333-3333-4333-8333-333333333333\nPaul's phone\nBOLTivcAqpoiTyfMVGP5a_wgzYzCNEBNh-4uJ4Gj1tvorRFgmi4hg6SOpYjCvSZgMvUw8FZAy_8E4Id8Hm8EDBY",
+      "valid": false
+    },
+    {
+      "name": "changed phone name",
+      "pairing": {
+        "workspaceId": "11111111-1111-4111-8111-111111111111",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "pairingId": "55555555-5555-4555-8555-555555555555"
+      },
+      "phone": {
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "phoneName": "Other phone",
+        "publicKey": "BFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+        "proof": "50025d367467b14f8c66b49134be483b31052f4f50bed000e6d13988d7a6defc"
+      },
+      "proofText": "devventory-pair-v1\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n55555555-5555-4555-8555-555555555555\n33333333-3333-4333-8333-333333333333\nOther phone\nBFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+      "valid": false
+    },
+    {
+      "name": "another pairing",
+      "pairing": {
+        "workspaceId": "11111111-1111-4111-8111-111111111111",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "pairingId": "99999999-9999-4999-8999-999999999999"
+      },
+      "phone": {
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "phoneName": "Paul's phone",
+        "publicKey": "BFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+        "proof": "50025d367467b14f8c66b49134be483b31052f4f50bed000e6d13988d7a6defc"
+      },
+      "proofText": "devventory-pair-v1\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n99999999-9999-4999-8999-999999999999\n33333333-3333-4333-8333-333333333333\nPaul's phone\nBFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+      "valid": false
+    },
+    {
+      "name": "wrong pairing secret",
+      "pairing": {
+        "workspaceId": "11111111-1111-4111-8111-111111111111",
+        "deviceId": "22222222-2222-4222-8222-222222222222",
+        "pairingId": "55555555-5555-4555-8555-555555555555"
+      },
+      "phone": {
+        "phoneId": "33333333-3333-4333-8333-333333333333",
+        "phoneName": "Paul's phone",
+        "publicKey": "BFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+        "proof": "660915fc719c5f6f6be18b43a458defd5328700a301aac7f64bb86e0bcf15c43"
+      },
+      "proofText": "devventory-pair-v1\n11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222\n55555555-5555-4555-8555-555555555555\n33333333-3333-4333-8333-333333333333\nPaul's phone\nBFuRTB0kOWtsBy6blT130J1_t42POXL6KT_6s8rN_mCOv_IaKu0_bCm-gz8e0bv69595uAedemXSf-0g8Hvh6jI",
+      "valid": false
+    }
+  ]
+}

@@ -302,6 +302,7 @@ impl AuthService {
         }
         Ok(Authorization {
             token: Zeroizing::new(login.id_token.to_string()),
+            expires_at: login.expires_at,
             generation: self.generation(),
         })
     }

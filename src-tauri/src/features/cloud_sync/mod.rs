@@ -4,6 +4,7 @@ mod model;
 pub(crate) mod repository;
 mod service;
 mod transport;
-pub(crate) use service::CloudSyncService;
+pub(crate) use service::{CloudSyncService, DeviceSession, RegisteredDevice};
+pub(crate) use transport::SyncError;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

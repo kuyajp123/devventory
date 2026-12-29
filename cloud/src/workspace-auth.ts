@@ -72,6 +72,30 @@ async function receipt(env: Env, owned: Workspace, device: Device) {
     deviceToken: await deviceToken(env, owned, device),
   });
 }
+async function provesRegisteredDevice(
+  env: Env,
+  owned: Workspace,
+  credential: string | null,
+) {
+  if (
+    !credential ||
+    !/^[a-f0-9]{64}$/.test(credential) ||
+    !owned.publisher_device_id
+  )
+    return false;
+  const device = await env.DB.prepare(
+    'SELECT device_id,registration_hash,generation,active FROM cloud_devices WHERE workspace_id=? AND device_id=?',
+  )
+    .bind(owned.workspace_id, owned.publisher_device_id)
+    .first<Device>();
+  if (
+    !device ||
+    !device.active ||
+    device.generation !== owned.publisher_generation
+  )
+    return false;
+  return equal(credential, await deviceToken(env, owned, device));
+}
 export async function authorizeAccount(
   request: Request,
   env: Env,
@@ -80,24 +104,7 @@ export async function authorizeAccount(
   const owned = await workspace(env, identity.uid);
   if (!owned) throw new ApiError(409, 'WORKSPACE_REQUIRED');
   const credential = request.headers.get('X-Devventory-Device');
-  let publisher = false;
-  if (
-    credential &&
-    /^[a-f0-9]{64}$/.test(credential) &&
-    owned.publisher_device_id
-  ) {
-    const device = await env.DB.prepare(
-      'SELECT device_id,registration_hash,generation,active FROM cloud_devices WHERE workspace_id=? AND device_id=?',
-    )
-      .bind(owned.workspace_id, owned.publisher_device_id)
-      .first<Device>();
-    if (
-      device &&
-      device.active &&
-      device.generation === owned.publisher_generation
-    )
-      publisher = equal(credential, await deviceToken(env, owned, device));
-  }
+  const publisher = await provesRegisteredDevice(env, owned, credential);
   if ((credential || request.method !== 'GET') && !publisher)
     throw new ApiError(403, 'DEVICE_REQUIRED');
   if (
@@ -115,6 +122,39 @@ export async function authorizeAccount(
       ...env,
       SYNC_WORKSPACE_ID: owned.workspace_id,
       SYNC_PUBLISHER_DEVICE_ID: owned.publisher_device_id ?? '',
+    },
+  };
+}
+// Remote control is the only place a phone may write. Its own rate limit keys
+// keep it from slowing Cloud Sync.
+export async function authorizeRemote(
+  request: Request,
+  env: Env,
+  identity: FirebaseIdentity,
+  role: 'laptop' | 'phone',
+) {
+  if (
+    !(
+      await env.SYNC_RATE_LIMITER.limit({
+        key: `remote:${identity.uid}:${role}`,
+      })
+    ).success
+  )
+    throw new ApiError(429, 'RATE_LIMITED');
+  const owned = await workspace(env, identity.uid);
+  if (!owned) throw new ApiError(409, 'WORKSPACE_REQUIRED');
+  if (!owned.publisher_device_id) throw new ApiError(409, 'LAPTOP_REQUIRED');
+  const credential = request.headers.get('X-Devventory-Device');
+  if (
+    (role === 'laptop' || credential) &&
+    !(await provesRegisteredDevice(env, owned, credential))
+  )
+    throw new ApiError(403, 'DEVICE_REQUIRED');
+  return {
+    workspaceId: owned.workspace_id,
+    laptop: {
+      deviceId: owned.publisher_device_id,
+      generation: owned.publisher_generation,
     },
   };
 }
